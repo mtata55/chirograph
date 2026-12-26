@@ -1,0 +1,72 @@
+export const agentOf = (x) => x?.agent || "claude";
+export const folders = (p) => [p.path, ...(Array.isArray(p.also) ? p.also : [])];
+
+export function locate(projects, path) {
+  if (!path) return null;
+  let best = null;
+  for (const project of projects) for (const root of folders(project)) {
+    if (root && (!best || root.length > best.root.length) && (path === root || path.startsWith(root + "/")))
+      best = { project, root, rel: path.slice(root.length + 1) };
+  }
+  return best;
+}
+
+export function sessionWho(st, pane, hasPid) {
+  const alive = hasPid ? st.alive : pane ? !pane.exited : null;
+  return st.who === "ended" ? "ended" : alive === false ? "dead" : st.who;
+}
+
+// Return changes only. A live PID supersedes an ended binding after /clear.
+// For agents without PIDs only accept an unambiguous match in both directions.
+export function reconcile(panes, statuses, caps, projectOf) {
+  const live = panes.filter(p => !p.exited && p.id != null && caps(p.agent).length);
+  const bySid = new Map(statuses.map(st => [st.session_id, st]));
+  const bound = new Set(live.map(p => p.sid).filter(Boolean));
+  const changes = new Map();
+  const proposals = new Map();
+  for (const st of statuses) {
+    if (st.who === "ended" || bound.has(st.session_id)) continue;
+    const agent = agentOf(st), pid = caps(agent).includes("pid");
+    const started = Date.parse(st.started_at || st.since || "");
+    const candidates = live.filter(p => {
+      if (p.agent !== agent || (p.sid && bySid.get(p.sid)?.who !== "ended")) return false;
+      if (pid) return st.alive !== false && st.pid && p.pid === st.pid;
+      return projectOf(st.cwd)?.name === p.project && p.startedAt <= started + 2000
+        && (!p.sid || started >= Date.parse(bySid.get(p.sid).last_event_at));
+    });
+    const recent = candidates.filter(p => p.lastEnter && p.lastEnter <= started + 2000 && started - p.lastEnter < 15000);
+    const matches = recent.length ? recent : candidates;
+    if (matches.length !== 1) continue;
+    const p = matches[0];
+    proposals.set(p, proposals.has(p) ? null : st.session_id);
+  }
+  for (const [p, sid] of proposals) if (sid) changes.set(p, sid);
+  return changes;
+}
+
+export function snapshot(panes, statuses, titleOf) {
+  const bySid = new Map(statuses.map(st => [st.session_id, st]));
+  const list = [];
+  for (const p of panes) {
+    if (p.exited || !p.sid) continue;
+    const st = bySid.get(p.sid);
+    list.push({ session_id: p.sid, cwd: st?.cwd || p.cwd, project: p.project, agent: p.agent, label: st ? titleOf(st) : p.label });
+  }
+  return list;
+}
+
+// Recover a missing tmux binding only when both sides are unique. If an
+// already attached pane took over an old PID after /clear, discard its stale save.
+export function restoreAction(saved, list, panes, statuses, caps) {
+  const agent = agentOf(saved);
+  const st = statuses.find(x => x.session_id === saved.session_id);
+  if (panes.some(p => p.sid === saved.session_id)) return "skip";
+  if (st?.who === "ended" && st.pid && caps(agent).includes("pid") &&
+      panes.some(p => !p.exited && p.agent === agent && p.pid === st.pid && p.sid)) return "skip";
+  if (st?.alive && st.who !== "ended") return "defer";
+  const same = x => x.project === saved.project && agentOf(x) === agent;
+  const unbound = panes.filter(p => same(p) && p.tmux && !p.exited && !p.sid);
+  if (!unbound.length) return "resume";
+  const missing = list.filter(x => same(x) && !panes.some(p => p.sid === x.session_id));
+  return unbound.length === 1 && missing.length === 1 ? unbound[0] : "defer";
+}

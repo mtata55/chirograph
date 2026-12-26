@@ -1,0 +1,5 @@
+# Agent icons
+
+`claude.svg`, `codex.svg` and `grok.svg` come from LobeHub Icons (`@lobehub/icons-static-svg` 1.107.0, MIT licence,
+https://github.com/lobehub/lobe-icons), with their size attributes removed. The marks themselves belong to
+Anthropic, OpenAI and xAI; they are used here only to label which agent a session runs.

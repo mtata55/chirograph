@@ -1,0 +1,7 @@
+{
+  "name": "terminal",
+  "family": "none",
+  "start": "$SHELL -l",
+  "capabilities": [],
+  "hooks": { "tier": "none", "events": {}, "fields": {} }
+}

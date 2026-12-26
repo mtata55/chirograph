@@ -1,0 +1,11 @@
+#!/bin/bash
+# chirograph-open <file> — show a file in Chirograph's viewer, beside the calling agent session (D-034).
+# Writes a request the app polls for; the app finds the session by our ancestor PIDs or session id (request.sh). Read-only: the app only displays files inside a configured project.
+set -e
+[ -n "$1" ] || { echo "usage: chirograph-open <file>" >&2; exit 2; }
+f=$(cd "$(dirname "$1")" 2>/dev/null && printf '%s/%s' "$(pwd -P)" "$(basename "$1")") || { echo "no such file: $1" >&2; exit 1; }
+[ -f "$f" ] || { echo "no such file: $1" >&2; exit 1; }
+. "$(dirname "${BASH_SOURCE[0]}")/request.sh"
+send_request open-request "$(/usr/bin/jq -n --arg path "$f" '{path: $path}')" \
+  || { echo "failed: the request didn't reach Chirograph. Give the user the path instead." >&2; exit 4; }
+echo "Shown in Chirograph: $f (beside this session if it runs there)"

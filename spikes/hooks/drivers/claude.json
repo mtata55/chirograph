@@ -1,0 +1,77 @@
+{
+  "name": "claude",
+  "family": "anthropic",
+  "process_names": [
+    "claude"
+  ],
+  "session_env": "CLAUDE_CODE_SESSION_ID",
+  "start": "claude",
+  "resume": "claude --resume {session_id}",
+  "picker": "claude --resume",
+  "headless": "claude -p",
+  "instructions": "CLAUDE.md",
+  "imports": true,
+  "capabilities": [
+    "prompt",
+    "tool",
+    "permission",
+    "turn_end",
+    "session_end",
+    "resume",
+    "context",
+    "pid"
+  ],
+  "hooks": {
+    "tier": "shell",
+    "events": {
+      "SessionStart": "session_start",
+      "UserPromptSubmit": "prompt",
+      "PreToolUse": "tool:pre",
+      "PostToolUse": "tool:post",
+      "PostToolUseFailure": "tool:failed",
+      "PermissionRequest": "permission",
+      "Notification": {
+        "by": "notification_type",
+        "values": {
+          "permission_prompt": "permission",
+          "idle_prompt": "idle",
+          "elicitation_dialog": "question"
+        }
+      },
+      "Stop": "turn_end",
+      "SessionEnd": "session_end"
+    },
+    "fields": {
+      "session_id": "session_id",
+      "cwd": "cwd",
+      "transcript_path": "transcript_path",
+      "prompt": "prompt",
+      "tool": "tool_name",
+      "source": "source",
+      "reason": "reason",
+      "message": "message",
+      "notification_type": "notification_type",
+      "stop_hook_active": "stop_hook_active",
+      "path": [
+        "tool_input.file_path",
+        "tool_input.notebook_path",
+        "tool_input.path"
+      ],
+      "url": "tool_input.url",
+      "command": "tool_input.command",
+      "query": "tool_input.query"
+    }
+  },
+  "tool_kinds": {
+    "edit": [
+      "Edit",
+      "Write",
+      "MultiEdit",
+      "NotebookEdit"
+    ],
+    "read": [
+      "Read"
+    ]
+  },
+  "icon": "icons/claude.svg"
+}

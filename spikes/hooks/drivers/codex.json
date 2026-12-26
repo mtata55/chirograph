@@ -1,0 +1,82 @@
+{
+  "name": "codex",
+  "family": "openai",
+  "process_names": [
+    "codex"
+  ],
+  "session_env": "CODEX_SESSION_ID",
+  "start": "codex",
+  "resume": "codex resume {session_id}",
+  "picker": "codex resume",
+  "headless": "codex exec",
+  "instructions": "AGENTS.md",
+  "imports": false,
+  "capabilities": [
+    "prompt",
+    "tool",
+    "permission",
+    "turn_end",
+    "interrupt",
+    "session_end",
+    "resume"
+  ],
+  "tool_kinds": {
+    "edit": [
+      "apply_patch"
+    ],
+    "read": []
+  },
+  "hooks": {
+    "tier": "shell",
+    "install": "~/.codex/hooks.json",
+    "events": {
+      "SessionStart": "session_start",
+      "UserPromptSubmit": "prompt",
+      "PreToolUse": "tool:pre",
+      "PostToolUse": "tool:post",
+      "PermissionRequest": "permission",
+      "Stop": "turn_end",
+      "Interrupt": "interrupt",
+      "SessionEnd": "session_end"
+    },
+    "fields": {
+      "session_id": "session_id",
+      "cwd": "cwd",
+      "transcript_path": "transcript_path",
+      "prompt": "prompt",
+      "tool": "tool_name",
+      "source": "source",
+      "reason": "reason",
+      "message": "tool_input.description",
+      "stop_hook_active": "stop_hook_active",
+      "path": {
+        "path": "tool_input.command",
+        "regex": "^\\*\\*\\* (?:(?:Update|Add|Delete) File|Move to): (.+)$",
+        "when_tool": [
+          "apply_patch"
+        ],
+        "all": true
+      },
+      "command": {
+        "path": "tool_input.command",
+        "unless_tool": [
+          "apply_patch"
+        ]
+      },
+      "query": {
+        "path": "tool_input.search_query.0.q",
+        "when_tool": [
+          "webrun"
+        ]
+      },
+      "url": {
+        "path": "tool_input.open.0.ref_id",
+        "regex": "^(https?://\\S+)$",
+        "when_tool": [
+          "webrun"
+        ]
+      }
+    }
+  },
+  "icon": "icons/codex.svg"
+}

@@ -1,0 +1,38 @@
+#!/bin/bash
+# chirograph's external state for /ooda (D-038). READ-ONLY: GitHub's main (git ls-remote, no fetch), whether the
+# hooks are still installed in each agent, hook liveness from the event log, the app and its tmux server, drift.
+# Called with OODA_SINCE_EPOCH; by hand: OODA_SINCE_EPOCH=$(date -v-1d +%s) .chirograph/ooda
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 2
+SE=${OODA_SINCE_EPOCH:-$(date -v-1d +%s)}
+H=${CHIROGRAPH_HOME:-$HOME/.chirograph}
+
+remote=$(git ls-remote origin refs/heads/main 2>/dev/null | cut -c1-40); local=$(git rev-parse main)
+if [ -z "$remote" ]; then echo "GitHub main: UNKNOWN (ls-remote failed)"
+elif [ "$remote" = "$local" ]; then echo "GitHub main: same as local main"
+elif git merge-base --is-ancestor "$remote" "$local" 2>/dev/null; then echo "GitHub main: behind local by $(git rev-list --count "$remote..$local") commit(s) (unpushed)"
+else echo "GitHub main: HAS COMMITS NOT HERE (${remote:0:7}); someone pushed from elsewhere"; fi
+
+c=$(grep -o 'chirograph-hook --driver claude' ~/.claude/settings.json 2>/dev/null | wc -l | tr -d ' ')
+x=$(grep -o 'chirograph-hook --driver codex' ~/.codex/hooks.json 2>/dev/null | wc -l | tr -d ' ')
+echo "Hooks installed: claude $c event(s) in ~/.claude/settings.json (changed $(( ($(date +%s) - $(stat -f %m ~/.claude/settings.json)) / 86400 ))d ago), codex $x in ~/.codex/hooks.json"
+
+python3 -I - "$H/events.jsonl" "$SE" <<'PY'
+import json, sys, time, collections, datetime as dt
+path, se = sys.argv[1], int(sys.argv[2]); n, agents, last = 0, collections.Counter(), None
+with open(path, "rb") as fh:
+    fh.seek(0, 2); fh.seek(max(0, fh.tell() - 8_000_000))
+    for raw in fh:
+        try: e = json.loads(raw)
+        except Exception: continue
+        t = dt.datetime.fromisoformat(e.get("ts", "").replace("Z", "+00:00")).timestamp() if e.get("ts") else 0
+        last = max(last or 0, t)
+        if t >= se: n += 1; agents[e.get("agent", "?")] += 1
+print(f"Hook events since anchor: {n} ({', '.join(f'{a} {c}' for a, c in agents.most_common()) or 'none'}) · last event {int((time.time() - (last or 0)) / 60)}m ago")
+PY
+
+app=$(pgrep -fl 'target/debug/chirograph|Chirograph.app/Contents/MacOS' | head -1)
+[ -n "$app" ] && app="running ($(awk '{print $2}' <<<"$app" | xargs basename))" || app="NOT running"
+echo "App: $app · tmux: $(tmux -L chirograph list-sessions 2>/dev/null | wc -l | tr -d ' ') agent session(s)"
+d=$(python3 -I spikes/hooks/drift.py . 2>/dev/null | tail -n +2 | sed 's/^ */  /' | sort -u)
+[ -n "$d" ] && printf 'Drift:\n%s\n' "$d" || echo "Drift: clean"

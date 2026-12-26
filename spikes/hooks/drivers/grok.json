@@ -1,0 +1,75 @@
+{
+  "name": "grok",
+  "family": "xai",
+  "process_names": [
+    "grok"
+  ],
+  "session_env": "GROK_SESSION_ID",
+  "start": "grok",
+  "resume": "grok --resume {session_id}",
+  "headless": "grok -p",
+  "instructions": "AGENTS.md",
+  "imports": false,
+  "capabilities": [
+    "prompt",
+    "tool",
+    "turn_end",
+    "session_end",
+    "resume"
+  ],
+  "tool_kinds": {
+    "edit": [
+      "search_replace",
+      "write",
+      "write_file"
+    ],
+    "read": [
+      "read_file"
+    ]
+  },
+  "hooks": {
+    "tier": "shell",
+    "install": "~/.grok/hooks/chirograph.json",
+    "hook_env": "GROK_HOOK_EVENT",
+    "events": {
+      "SessionStart": "session_start",
+      "UserPromptSubmit": "prompt",
+      "PreToolUse": "tool:pre",
+      "PostToolUse": "tool:post",
+      "PostToolUseFailure": "tool:failed",
+      "Stop": {
+        "by": "reason",
+        "values": {
+          "shutdown": null,
+          "interrupted": "interrupt",
+          "cancelled": "interrupt",
+          "canceled": "interrupt",
+          "user_interrupt": "interrupt"
+        },
+        "default": "turn_end"
+      },
+      "StopFailure": "turn_end",
+      "SessionEnd": "session_end"
+    },
+    "fields": {
+      "session_id": "session_id",
+      "cwd": "cwd",
+      "transcript_path": "transcript_path",
+      "prompt": "prompt",
+      "tool": "tool_name",
+      "source": "source",
+      "reason": "reason",
+      "message": "tool_input.description",
+      "stop_hook_active": "stop_hook_active",
+      "path": [
+        "tool_input.file_path",
+        "tool_input.target_file",
+        "tool_input.path"
+      ],
+      "url": "tool_input.url",
+      "command": "tool_input.command",
+      "query": "tool_input.query"
+    }
+  },
+  "icon": "icons/grok.svg"
+}

@@ -1,0 +1,47 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { locate, reconcile, restoreAction, snapshot, sessionWho } from "./sessions.js";
+
+const project = { name: "p", path: "/a", also: ["/other/repo"] };
+const caps = name => name === "claude" ? ["pid"] : ["prompt"];
+const match = (ps, sts) => reconcile(ps, sts, caps, () => project);
+const pane = { id: 1, agent: "claude", project: "p", pid: 42, sid: "old" };
+const ended = { who: "ended", session_id: "old", pid: 42 };
+const current = { who: "agent", session_id: "new", pid: 42 };
+
+test("clear and restore are independent of status directory order", () => {
+  for (const sts of [[ended, current], [current, ended]]) {
+    const p = {...pane};
+    p.sid = match([p], sts).get(p);
+    assert.equal(snapshot([Object.freeze(p)], sts, s => s.session_id)[0].session_id, "new");
+    assert.equal(match([p], sts).size, 0);
+  }
+});
+
+test("PID-less sessions need unique evidence", () => {
+  const a = { ...pane, sid: null, agent: "codex", pid: null, startedAt: 1000 };
+  const b = { ...a, id: 2 };
+  const st = { ...current, agent: "codex", started_at: new Date(2000).toISOString() };
+  assert.equal(match([a,b], [st]).size, 0);
+  a.lastEnter = 1900;
+  assert.equal(match([a,b], [st]).get(a), "new");
+  assert.equal(match([a], [st, {...st, session_id:"second"}]).size, 0);
+  assert.equal(sessionWho(st, null, false), "agent");
+  assert.equal(sessionWho(st, {exited:true}, false), "dead");
+});
+
+test("longest configured root wins, including secondary folders", () => {
+  const ps = [{name:"parent", path:"/other"}, project];
+  assert.deepEqual(locate(ps, "/other/repo/memo.md"), {project, root:"/other/repo", rel:"memo.md"});
+  assert.equal(locate(ps, "/other/repo2/file").project, ps[0]);
+  assert.equal(locate(ps, "/ab"), null);
+});
+
+test("restore never launches a duplicate for ambiguous tmux metadata or an obsolete PID", () => {
+  const saved = {project:"p", agent:"codex", session_id:"missing"};
+  const open = {...saved, tmux:"cg-1", sid:null};
+  assert.equal(restoreAction(saved, [saved], [open], [], caps), open);
+  assert.equal(restoreAction(saved, [saved], [open, {...open,tmux:"cg-2"}], [], caps), "defer");
+  assert.equal(restoreAction(saved, [saved,{...saved,session_id:"two"}], [open], [], caps), "defer");
+  assert.equal(restoreAction({...saved,agent:"claude",session_id:"old"}, [], [{...pane,sid:"new"}], [ended,current], caps), "skip");
+});

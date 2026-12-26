@@ -1,0 +1,290 @@
+#!/usr/bin/python3 -I
+"""Chirograph's agent-neutral hook (D-020).
+
+  chirograph-hook --driver <name>      (native hook payload on stdin)
+
+Translates one agent's native hook event into Chirograph's event model through drivers/<name>.json, then
+writes the same files wb-hook.sh wrote, plus `agent` and `type`:
+  ~/.chirograph/events.jsonl              append-only event log
+  ~/.chirograph/status/<session_id>.json  current state (atomic replace)
+Must never block or fail an agent session: always exits 0, prints only the documented SessionStart context.
+Standard library only, Python 3.9+, because it runs inside whatever environment the agent provides.
+"""
+import fcntl, json, os, re, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+HOME_DIR = os.environ.get("CHIROGRAPH_HOME") or os.path.join(os.path.expanduser("~"), ".chirograph")
+
+# canonical type -> (who, reason); session_start / session_end reasons come from the payload
+STATE = {
+    "prompt": ("agent", "prompt"), "tool:pre": ("agent", "tool"), "tool:post": ("agent", "tool_done"),
+    "tool:failed": ("agent", "tool_failed"), "permission": ("me", "permission"), "idle": ("me", "idle"),
+    "question": ("me", "question"), "turn_end": ("me", "turn_end"), "interrupt": ("me", "interrupt"),
+}
+
+# D-014 redaction
+_Q = "\"'"
+REDACT = [
+    (re.compile(r"(?i)bearer\s+[^\s" + _Q + r"]+"), "Bearer [REDACTED]"),
+    (re.compile(r"(?i)(?P<k>token|apikey|api_key|secret|password|passwd|pwd)(?P<s>\"?[ :=]+)(?:\"[^\"]*\"|'[^']*'|[^\s" + _Q + r"&]+)"),
+     r"\g<k>\g<s>[REDACTED]"),
+    (re.compile(r"(sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{8,}|gh[ousr]_[A-Za-z0-9]{8,}|xox[bpas]-[A-Za-z0-9-]{8,}"
+                r"|AKIA[0-9A-Z]{12,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)"), "[REDACTED]"),
+]
+
+
+def present(v):          # jq's `//`: null and false count as missing
+    return v is not None and v is not False
+
+
+def get(payload, path):
+    """Dotted path lookup; a list of paths means the first present one wins."""
+    if isinstance(path, list):
+        for p in path:
+            v = get(payload, p)
+            if present(v):
+                return v
+        return None
+    cur = payload
+    for part in path.split("."):
+        if isinstance(cur, list) and part.isdigit():
+            cur = cur[int(part)] if int(part) < len(cur) else None
+        elif isinstance(cur, dict):
+            cur = cur.get(part)
+        else:
+            return None
+    return cur
+
+
+def field(payload, spec):
+    """A driver field is a dotted path, a list of paths (first present wins), or a rule:
+    {"path": ..., "regex": "...(capture)...", "when_tool": [...], "unless_tool": [...]}.
+    Rules let a driver pull a value out of text (e.g. a file path from a patch) and keep a field off
+    for some tools (e.g. never log a patch body as if it were a shell command: D-014)."""
+    if not isinstance(spec, dict):
+        return get(payload, spec)
+    tool = payload.get("tool_name")
+    if "when_tool" in spec and tool not in spec["when_tool"]:
+        return None
+    if "unless_tool" in spec and tool in spec["unless_tool"]:
+        return None
+    v = get(payload, spec.get("path"))
+    if "regex" in spec:
+        if not isinstance(v, str):
+            return None
+        if spec.get("all"):
+            return list(dict.fromkeys(re.findall(spec["regex"], v, re.M))) or None
+        m = re.search(spec["regex"], v, re.M)
+        return (m.group(1) if m.groups() else m.group(0)) if m else None
+    return v
+
+
+def canonical(driver, native, payload):
+    rule = driver["hooks"]["events"].get(native)
+    if isinstance(rule, dict):   # by a payload value; a listed null means "not an event", else `default`
+        return rule.get("values", {}).get(payload.get(rule.get("by")), rule.get("default"))
+    return rule
+
+
+def agent_pid(names):
+    """Nearest ancestor (up to 4 levels) whose command name contains one of the driver's process names.
+    One `ps` call for the whole table: this hook runs before every tool call, so it has to be fast."""
+    out = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,comm="], capture_output=True, text=True, timeout=2).stdout
+    table = {}
+    for line in out.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
+            table[int(parts[0])] = (int(parts[1]), parts[2])
+    p = os.getppid()
+    for _ in range(4):
+        if not p or p <= 1 or p not in table:
+            break
+        ppid, comm = table[p]
+        if any(n in comm for n in names):
+            return p
+        p = ppid
+    return None
+
+
+def pid_alive(pid):
+    if not isinstance(pid, int) or pid <= 1:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def waiting_on(s, detail, prev, cwd):
+    """What a stopped session waits on, from facts in the event: the tool and its target, plus the agent's own
+    words if it gave any. Only while it is the user's move for a permission or a question; a later, vaguer
+    event of the same wait (Claude's "Claude needs your permission") keeps the earlier, specific one."""
+    if s.get("who") != "me" or s.get("reason") not in ("permission", "question"):
+        return None
+    target = detail.get("path") or detail.get("command") or detail.get("url") or detail.get("query")
+    if isinstance(target, list):
+        target = target[0] if target else None
+    if isinstance(target, str) and isinstance(cwd, str) and target.startswith(cwd.rstrip("/") + "/"):
+        target = target[len(cwd.rstrip("/")) + 1:]
+    w = {"tool": detail.get("tool"), "target": target[:160] if isinstance(target, str) else None,
+         "message": detail.get("message")}
+    w = {k: v for k, v in w.items() if present(v)}
+    old = prev.get("wait") if prev.get("who") == "me" and prev.get("reason") == s.get("reason") else None
+    if isinstance(old, dict) and old.get("tool") and not w.get("tool"):
+        return old
+    return w or old
+
+
+def main():
+    os.umask(0o077)
+    args = sys.argv[1:]
+    name = args[args.index("--driver") + 1] if "--driver" in args else "claude"
+    if not re.fullmatch(r"[a-z0-9_-]+", name):
+        return
+    driver = json.load(open(os.path.join(HERE, "drivers", name + ".json")))
+    # Some agents also run other agents' hooks (Grok imports ~/.claude/settings.json). A driver may name an
+    # environment variable only its own agent's hook processes carry (`hooks.hook_env`); when another driver's
+    # is set, that agent is the one running and its own hook records the event, so this one stays quiet.
+    ddir = os.path.join(HERE, "drivers")
+    for fn in sorted(os.listdir(ddir)):
+        if fn.endswith(".json") and fn != name + ".json":
+            try:
+                env = json.load(open(os.path.join(ddir, fn))).get("hooks", {}).get("hook_env")
+            except Exception:
+                continue
+            if env and os.environ.get(env):
+                return
+    os.makedirs(os.path.join(HOME_DIR, "status"), exist_ok=True)
+    payload = json.loads(sys.stdin.read() or "{}")
+    if not isinstance(payload, dict):
+        return
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+    F = driver["hooks"]["fields"]
+    f = lambda key: field(payload, F[key]) if key in F else None
+    native = payload.get("hook_event_name") or "unknown"
+    ctype = canonical(driver, native, payload)
+
+    if ctype == "session_start":
+        state = {"who": "me", "reason": "start:" + (f("source") if present(f("source")) else "?")}
+    elif ctype == "session_end":
+        state = {"who": "ended", "reason": f("reason") if present(f("reason")) else "end"}
+    elif ctype in STATE:
+        state = {"who": STATE[ctype][0], "reason": STATE[ctype][1]}
+    else:
+        state = None
+
+    def excerpt(key, limit):
+        value = f(key)
+        if not isinstance(value, str):
+            return None
+        for rx, replacement in REDACT:
+            value = rx.sub(replacement, value)
+        return value[:limit]
+
+    path = f("path")
+    paths = path if isinstance(path, list) else None
+    command = excerpt("command", 200)
+    query = excerpt("query", 200)
+    detail = {
+        "notification_type": f("notification_type"), "message": excerpt("message", 160), "tool": f("tool"),
+        "path": paths[0] if paths else path, "paths": paths, "url": excerpt("url", 200), "command": command, "query": query,
+        "prompt": excerpt("prompt", 120), "source": f("source"), "reason": f("reason"),
+        "stop_hook_active": f("stop_hook_active"), "transcript_path": f("transcript_path"),
+    }
+    kinds = driver.get("tool_kinds", {})    # agent-neutral meaning of the agent's own tool names
+    tool = detail.get("tool")
+    if tool is not None:
+        detail["op"] = "edit" if tool in kinds.get("edit", []) else "read" if tool in kinds.get("read", []) else None
+    # A tool the driver can't describe (no command, path or url came out of it): log the SHAPE of its input,
+    # field names and value types, never values, so a driver can be written from real calls (D-028).
+    ti = payload.get("tool_input")
+    if tool is not None and isinstance(ti, dict) and not any(detail.get(k) for k in ("command", "path", "url", "query")):
+        def shape(v):
+            if isinstance(v, dict): return {k: shape(x) for k, x in list(v.items())[:20]}
+            if isinstance(v, list): return [shape(v[0])] if v else []
+            return type(v).__name__
+        detail["input_shape"] = shape(ti)
+    detail = {k: v for k, v in detail.items() if v is not None}
+    sid = f("session_id")
+    event = {"ts": now, "session_id": sid, "event": native, "cwd": f("cwd"), "state": state, "detail": detail,
+             "agent": name, "type": ctype}
+    # Serialize the log append and the entire read/modify/replace for this session.
+    # Different sessions can still run process discovery concurrently.
+    valid = isinstance(sid, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", sid)
+    lock = os.path.join(HOME_DIR, "status", (sid if valid else "_unknown") + ".lock")
+    with open(lock, "a") as guard:
+        fcntl.flock(guard, fcntl.LOCK_EX)
+        with open(os.path.join(HOME_DIR, "events.jsonl"), "a") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            fh.write(json.dumps(event, separators=(",", ":"), ensure_ascii=False) + "\n")
+        if valid:
+            update_status(driver, event)
+
+    # SessionStart context (documented hook stdout), only for sessions inside Chirograph.
+    if ctype == "session_start" and os.environ.get("TERM_PROGRAM") == "Chirograph":
+        print("This session runs inside Chirograph, a desktop app that shows this terminal beside a file viewer. "
+              "When the user asks you to open, show or pull up a file for them to read (a memo, a plan, a doc), run: "
+              f"{os.path.expanduser('~')}/Code/chirograph/spikes/hooks/chirograph-open <path> . It opens the file in the "
+              "viewer next to this session. Don't use `open` or `code` for that unless the user asks for VS Code or another app. "
+              "When the user must run a command themselves (a login, sudo, anything you can't or shouldn't run), run: "
+              f"{os.path.expanduser('~')}/Code/chirograph/spikes/hooks/chirograph-run '<one-line command>' . It types the command "
+              "into a terminal beside this session without running it; the user checks it and presses Enter. Also say in your reply what it does.")
+    # Agents that can't @import STATE.md get it here (D-021).
+    if ctype == "session_start" and not driver.get("imports", True) and present(event["cwd"]):
+        root = subprocess.run(["git", "-C", event["cwd"], "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip() or event["cwd"]
+        st = os.path.join(root, "STATE.md")
+        if os.path.isfile(st):
+            print("Current project state (STATE.md):\n" + open(st, encoding="utf-8").read()[:6000])
+
+
+def update_status(driver, event):
+    sid, state, detail = event["session_id"], event["state"], event["detail"]
+    now, name, native, ctype = (event[k] for k in ("ts", "agent", "event", "type"))
+    path = os.path.join(HOME_DIR, "status", sid + ".json")
+    try:
+        prev = json.load(open(path))
+    except Exception:
+        prev = {}
+    # The agent's pid only changes when a session (re)starts, so skip the process-table walk otherwise.
+    cpid = None
+    # Only drivers whose hooks run inside the agent's own process declare "pid"; Codex runs hooks in a
+    # shared background process, so an ancestor pid would be wrong there (panes are matched another way).
+    if "pid" in driver.get("capabilities", []) and (ctype == "session_start" or not pid_alive(prev.get("pid"))):
+        try:
+            cpid = agent_pid(driver.get("process_names", [name]))
+        except (OSError, subprocess.TimeoutExpired):
+            pass  # Process discovery is optional. Always record the state transition.
+    s = state or {"who": prev.get("who"), "reason": prev.get("reason")}
+    status = {
+        "session_id": sid,
+        "cwd": event["cwd"] if present(event["cwd"]) else prev.get("cwd"),
+        "pid": (cpid if cpid else prev.get("pid")) if "pid" in driver.get("capabilities", []) else None,
+        "title": prev.get("title") if present(prev.get("title")) else detail.get("prompt"),
+        "last_prompt": detail.get("prompt") if present(detail.get("prompt")) else prev.get("last_prompt"),
+        "last_prompt_at": now if ctype == "prompt" else prev.get("last_prompt_at"),
+        "who": s["who"], "reason": s["reason"],
+        "since": now if (state and prev.get("who") != s["who"]) else (prev.get("since") if present(prev.get("since")) else now),
+        "started_at": now if ctype == "session_start" else prev.get("started_at"),
+        "last_event": native, "last_event_at": now,
+        "transcript_path": detail.get("transcript_path") if present(detail.get("transcript_path")) else prev.get("transcript_path"),
+        "agent": name,
+        "wait": waiting_on(s, detail, prev, event["cwd"] if present(event["cwd"]) else prev.get("cwd")),
+    }
+    # One temporary file per process: agents such as Grok fire two hooks at the same instant, and a shared
+    # name let their writes interleave into a corrupt file before the rename.
+    tmp = "%s.%d.tmp" % (path, os.getpid())
+    with open(tmp, "w") as fh:
+        fh.write(json.dumps(status, separators=(",", ":"), ensure_ascii=False))
+    os.replace(tmp, path)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        pass
+    sys.exit(0)

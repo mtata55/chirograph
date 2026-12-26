@@ -1,0 +1,208 @@
+// Both the Overview and the file rail consume the same append-only hook log.
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
+use std::io::{self, BufRead, BufReader, Seek, SeekFrom};
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+
+#[derive(Default, Clone, Serialize)]
+pub struct Touched {
+    rel: String,
+    edited: bool,
+    last: String,
+    count: u64,
+}
+
+#[derive(Default)]
+struct Index {
+    identity: (u64, u64),
+    offset: u64,
+    files: HashMap<PathBuf, Touched>,
+    sessions: HashMap<(String, String), String>,
+}
+
+impl Index {
+    fn refresh(&mut self, path: &Path) -> io::Result<()> {
+        let file = match std::fs::File::open(path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                *self = Self::default();
+                return Ok(());
+            }
+            other => other?,
+        };
+        let meta = file.metadata()?;
+        let identity = (meta.dev(), meta.ino());
+        if identity != self.identity || meta.len() < self.offset {
+            *self = Self {
+                identity,
+                ..Default::default()
+            };
+        }
+        if self.offset == meta.len() {
+            return Ok(());
+        }
+        let mut reader = BufReader::new(file);
+        reader.seek(SeekFrom::Start(self.offset))?;
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            let n = reader.read_until(b'\n', &mut line)?;
+            // Retry a partial final record from the same offset next time.
+            if line.last() != Some(&b'\n') {
+                break;
+            }
+            if let Ok(event) = serde_json::from_slice(&line) {
+                self.record(event);
+            }
+            self.offset += n as u64;
+        }
+        Ok(())
+    }
+
+    fn record(&mut self, event: Value) {
+        let ts = event["ts"].as_str().unwrap_or_default();
+        let cwd = event["cwd"].as_str().unwrap_or_default();
+        if let Some(sid) = event["session_id"].as_str() {
+            let last = self.sessions.entry((cwd.into(), sid.into())).or_default();
+            if ts > last.as_str() {
+                *last = ts.into();
+            }
+        }
+        let d = &event["detail"];
+        let legacy = event["type"].is_null() && event["event"] == "PostToolUse";
+        if event["type"] != "tool:post" && !legacy {
+            return;
+        }
+        let edited = match d["op"].as_str() {
+            Some("edit") => true,
+            Some("read") => false,
+            None if legacy => match d["tool"].as_str() {
+                Some("Edit" | "Write" | "MultiEdit" | "NotebookEdit") => true,
+                Some("Read") => false,
+                _ => return,
+            },
+            _ => return,
+        };
+        let paths = d["paths"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_else(|| std::slice::from_ref(&d["path"]));
+        for path in paths.iter().filter_map(Value::as_str) {
+            let full = Path::new(cwd).join(path);
+            if !full.is_absolute() || path.is_empty() {
+                continue;
+            }
+            let t = self.files.entry(full).or_default();
+            t.edited |= edited;
+            t.count += 1;
+            if ts > t.last.as_str() {
+                t.last = ts.into();
+            }
+        }
+    }
+
+    fn touched(&self, root: &Path, base: &Path) -> Vec<Touched> {
+        let mut rows = Vec::new();
+        for (path, t) in &self.files {
+            if !path.starts_with(root) && !path.starts_with(base) {
+                continue;
+            }
+            let Ok(real) = path.canonicalize() else {
+                continue;
+            };
+            let Ok(rel) = real.strip_prefix(base) else {
+                continue;
+            };
+            rows.push(Touched {
+                rel: rel.to_string_lossy().into(),
+                ..t.clone()
+            });
+        }
+        rows.sort_by(|a, b| b.last.cmp(&a.last).then(a.rel.cmp(&b.rel)));
+        rows.truncate(30);
+        rows
+    }
+}
+
+fn query<T>(read: impl FnOnce(&Index) -> T) -> Result<T, String> {
+    static INDEX: LazyLock<Mutex<Index>> = LazyLock::new(Default::default);
+    let mut index = INDEX.lock().unwrap();
+    index
+        .refresh(&super::wb_home().join("events.jsonl"))
+        .map_err(|e| e.to_string())?;
+    Ok(read(&index))
+}
+
+pub fn touched(root: &Path, base: &Path) -> Result<Vec<Touched>, String> {
+    query(|index| index.touched(root, base))
+}
+
+pub fn counts(roots: &[(&str, &str)], since: &str) -> Result<HashMap<String, u32>, String> {
+    query(|index| {
+        let mut seen: HashMap<&str, HashSet<&str>> = HashMap::new();
+        for ((cwd, sid), ts) in &index.sessions {
+            if ts.as_str() < since {
+                continue;
+            }
+            if let Some((name, _)) = roots
+                .iter()
+                .filter(|(_, p)| Path::new(cwd).starts_with(p))
+                .max_by_key(|(_, p)| p.len())
+            {
+                seen.entry(name).or_default().insert(sid);
+            }
+        }
+        seen.into_iter()
+            .map(|(n, set)| (n.to_owned(), set.len() as u32))
+            .collect()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn only_completed_operations_count() {
+        let mut index = Index::default();
+        for kind in ["tool:pre", "tool:failed", "permission"] {
+            index.record(
+                serde_json::json!({"type":kind,"cwd":"/a","detail":{"op":"edit","path":"one"}}),
+            );
+        }
+        assert!(index.files.is_empty());
+        index.record(serde_json::json!({"type":"tool:post","cwd":"/a","detail":{"op":"edit","path":"one","paths":["one","two"]}}));
+        assert_eq!(index.files.len(), 2);
+        assert_eq!(index.files[Path::new("/a/one")].count, 1);
+        index.record(
+            serde_json::json!({"event":"PostToolUse","detail":{"tool":"Read","path":"/a/legacy"}}),
+        );
+        assert!(!index.files[Path::new("/a/legacy")].edited);
+    }
+
+    #[test]
+    fn reads_complete_records_once_and_resets_on_truncation() {
+        let path = std::env::temp_dir().join(format!("cg-log-{}", std::process::id()));
+        let mut f = std::fs::File::create_new(&path).unwrap();
+        let mut index = Index::default();
+        write!(
+            f,
+            "{}",
+            serde_json::json!({"type":"tool:post","detail":{"op":"read","path":"/one"}})
+        )
+        .unwrap();
+        index.refresh(&path).unwrap();
+        assert!(index.files.is_empty());
+        writeln!(f).unwrap();
+        index.refresh(&path).unwrap();
+        index.refresh(&path).unwrap();
+        assert_eq!(index.files[Path::new("/one")].count, 1);
+        f.set_len(0).unwrap();
+        index.refresh(&path).unwrap();
+        assert!(index.files.is_empty());
+        std::fs::remove_file(path).unwrap();
+    }
+}
