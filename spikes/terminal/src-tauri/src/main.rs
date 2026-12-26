@@ -498,6 +498,97 @@ fn fs_read(root: String, rel: String) -> Result<FileView, String> {
     Ok(FileView { text, size: md.len(), mtime: mtime_ms(&md), truncated: md.len() > MAX_VIEW, binary })
 }
 
+// ---------- chirofile:// — file bytes for the viewer's WebKit renderers (PDF, images, media, CSV, HTML) ----------
+// URL: chirofile://localhost/<base64url(project root)>/<path inside it, percent-encoded>. Relative links in an
+// HTML file therefore stay inside the same project. Every request goes through resolve_in_project, the same
+// tested confinement as fs_read: read-only, configured roots only, no .. or symlink escapes.
+const FILE_SCHEME: &str = "chirofile";
+const MAX_SERVE: u64 = 512 << 20;
+
+/// Content type for the formats the viewer renders. Anything else isn't served.
+fn served_type(rel: &str) -> Option<&'static str> {
+    let ext = rel.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "pdf" => "application/pdf",
+        "png" => "image/png", "jpg" | "jpeg" => "image/jpeg", "gif" => "image/gif", "webp" => "image/webp",
+        "heic" => "image/heic", "heif" => "image/heif", "avif" => "image/avif", "bmp" => "image/bmp",
+        "ico" => "image/x-icon", "svg" => "image/svg+xml", "tif" | "tiff" => "image/tiff",
+        "mp4" => "video/mp4", "m4v" => "video/x-m4v", "mov" => "video/quicktime", "webm" => "video/webm",
+        "mp3" => "audio/mpeg", "m4a" => "audio/mp4", "aac" => "audio/aac", "wav" => "audio/wav", "ogg" => "audio/ogg", "flac" => "audio/flac",
+        "html" | "htm" => "text/html; charset=utf-8", "css" => "text/css; charset=utf-8",
+        "csv" => "text/csv; charset=utf-8", "tsv" => "text/tab-separated-values; charset=utf-8",
+        "txt" => "text/plain; charset=utf-8", "json" => "application/json",
+        "woff" => "font/woff", "woff2" => "font/woff2",
+        _ => return None,
+    })
+}
+
+fn pct_decode(s: &str) -> String {
+    let b = s.as_bytes(); let mut out = Vec::with_capacity(b.len()); let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) { out.push(v); i += 3; continue; }
+        }
+        out.push(b[i]); i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Pure: (status, headers, body) for a chirofile:// path and an optional Range header.
+fn serve_file(path: &str, range: Option<&str>) -> (u16, Vec<(&'static str, String)>, Vec<u8>) {
+    use std::io::{Seek, SeekFrom};
+    let fail = |code: u16, msg: &str| (code, vec![("Content-Type", "text/plain; charset=utf-8".to_string()), ("Cache-Control", "no-store".to_string())], msg.as_bytes().to_vec());
+    let mut parts = path.trim_start_matches('/').splitn(2, '/');
+    let (Some(b64root), Some(relenc)) = (parts.next(), parts.next()) else { return fail(400, "bad path") };
+    let Ok(rootb) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(b64root) else { return fail(400, "bad root") };
+    let root = String::from_utf8_lossy(&rootb).into_owned();
+    let rel: String = relenc.split('/').map(pct_decode).collect::<Vec<_>>().join("/");
+    let Some(ctype) = served_type(&rel) else { return fail(415, "not a format the viewer renders") };
+    let file = match resolve_in_project(&root, &rel) { Ok(f) => f, Err(e) => return fail(403, &e) };
+    let Ok(md) = std::fs::metadata(&file) else { return fail(404, "not found") };
+    if md.is_dir() { return fail(404, "is a directory") }
+    let size = md.len();
+    let mut headers = vec![("Content-Type", ctype.to_string()), ("Accept-Ranges", "bytes".to_string()),
+        ("Cache-Control", "no-store".to_string()), ("X-Content-Type-Options", "nosniff".to_string())];
+    // An HTML file runs sandboxed: never same-origin with Chirograph, so it can't reach the app. Scripts are
+    // further switched off by the viewer's iframe unless the user allows them for that file.
+    if ctype.starts_with("text/html") { headers.push(("Content-Security-Policy", "sandbox allow-scripts".to_string())); }
+    let (start, end) = match range.and_then(|r| r.strip_prefix("bytes=")) {
+        None => (0, size.saturating_sub(1)),
+        Some(r) => {
+            let (a, b) = r.split_once('-').unwrap_or((r, ""));
+            let (s0, e0) = match (a.trim().parse::<u64>().ok(), b.trim().parse::<u64>().ok()) {
+                (Some(s), Some(e)) => (s, e.min(size.saturating_sub(1))),
+                (Some(s), None) => (s, size.saturating_sub(1)),
+                (None, Some(n)) => (size.saturating_sub(n), size.saturating_sub(1)),
+                _ => return fail(416, "bad range"),
+            };
+            if size == 0 || s0 > e0 || s0 >= size { return (416, vec![("Content-Range", format!("bytes */{size}"))], vec![]) }
+            (s0, e0)
+        }
+    };
+    let len = if size == 0 { 0 } else { end - start + 1 };
+    if len > MAX_SERVE { return fail(413, "too large to show") }
+    let mut body = vec![0u8; len as usize];
+    if len > 0 {
+        let Ok(mut fh) = std::fs::File::open(&file) else { return fail(404, "can't open") };
+        if fh.seek(SeekFrom::Start(start)).is_err() || fh.read_exact(&mut body).is_err() { return fail(500, "read failed") }
+    }
+    headers.push(("Content-Length", len.to_string()));
+    if range.is_some() {
+        headers.push(("Content-Range", format!("bytes {start}-{end}/{size}")));
+        return (206, headers, body);
+    }
+    (200, headers, body)
+}
+
+#[tauri::command]
+fn fs_stat(root: String, rel: String) -> Result<serde_json::Value, String> {
+    let f = resolve_in_project(&root, &rel)?;
+    let md = std::fs::metadata(&f).map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({ "size": md.len(), "mtime": mtime_ms(&md), "dir": md.is_dir() }))
+}
+
 #[tauri::command]
 fn fs_mtime(root: String, rel: String) -> Result<u64, String> {
     let f = resolve_in_project(&root, &rel)?;
@@ -908,11 +999,21 @@ fn main() {
             app.set_menu(menu)?;
             Ok(())
         })
+        .register_asynchronous_uri_scheme_protocol(FILE_SCHEME, |_ctx, request, responder| {
+            let path = request.uri().path().to_string();
+            let range = request.headers().get("range").and_then(|v| v.to_str().ok()).map(String::from);
+            std::thread::spawn(move || {
+                let (status, headers, body) = serve_file(&path, range.as_deref());
+                let mut res = tauri::http::Response::builder().status(status);
+                for (k, v) in headers { res = res.header(k, v); }
+                responder.respond(res.body(body).unwrap_or_else(|_| tauri::http::Response::new(Vec::new())));
+            });
+        })
         .on_menu_event(|app, event| {
             use tauri::Emitter;
             if let Some(choice) = event.id().as_ref().strip_prefix("appearance:") { let _ = app.emit("appearance", choice.to_string()); }
         })
-        .invoke_handler(tauri::generate_handler![default_cwd, projects, add_project, set_appearance, set_project_meta, tmux_titles, sessions, drivers, tmux_sessions, tmux_set_meta, fs_list, fs_read, fs_mtime, touched_files, overview, open_in_editor, read_json, take_requests, list_dir, set_archived, end_external, open_external, load_open, save_open, pty_spawn, pty_list, pty_attach, pty_forget, pty_write, pty_resize, pty_kill])
+        .invoke_handler(tauri::generate_handler![default_cwd, projects, add_project, set_appearance, fs_stat, set_project_meta, tmux_titles, sessions, drivers, tmux_sessions, tmux_set_meta, fs_list, fs_read, fs_mtime, touched_files, overview, open_in_editor, read_json, take_requests, list_dir, set_archived, end_external, open_external, load_open, save_open, pty_spawn, pty_list, pty_attach, pty_forget, pty_write, pty_resize, pty_kill])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
@@ -1086,6 +1187,27 @@ mod tests {
         assert!(super::fs_read(outside.to_string_lossy().to_string(), "secret.txt".into()).is_err(), "unconfigured root");
         let names: Vec<String> = super::fs_list(root.clone(), "".into()).unwrap().into_iter().map(|e| e.name).collect();
         assert!(names.contains(&"memos".to_string()));
+
+        // chirofile://: the same confinement, a fixed list of types, byte ranges
+        use base64::Engine;
+        let b64 = |r: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r);
+        std::fs::write(proj.join("memos/clip.mp4"), b"0123456789").unwrap();
+        std::fs::write(proj.join("memos/r p.html"), "<p>hi</p>").unwrap();
+        std::fs::write(outside.join("leak.png"), b"png").unwrap();
+        let (st, _, body) = super::serve_file(&format!("/{}/memos/clip.mp4", b64(&root)), None);
+        assert_eq!((st, body.as_slice()), (200, &b"0123456789"[..]));
+        let (st, h, body) = super::serve_file(&format!("/{}/memos/clip.mp4", b64(&root)), Some("bytes=2-5"));
+        assert_eq!((st, body.as_slice()), (206, &b"2345"[..]));
+        assert!(h.iter().any(|(k, v)| *k == "Content-Range" && v == "bytes 2-5/10"));
+        assert_eq!(super::serve_file(&format!("/{}/memos/clip.mp4", b64(&root)), Some("bytes=-3")).2, b"789");
+        assert_eq!(super::serve_file(&format!("/{}/memos/clip.mp4", b64(&root)), Some("bytes=20-")).0, 416);
+        let (st, h, _) = super::serve_file(&format!("/{}/memos/r%20p.html", b64(&root)), None);
+        assert_eq!(st, 200, "percent-encoded name");
+        assert!(h.iter().any(|(k, v)| *k == "Content-Security-Policy" && v.contains("sandbox")), "html is sandboxed");
+        assert_eq!(super::serve_file(&format!("/{}/memos/a.md", b64(&root)), None).0, 415, "not a rendered type");
+        assert_eq!(super::serve_file(&format!("/{}/../outside/leak.png", b64(&root)), None).0, 403, "dot-dot escape");
+        assert_eq!(super::serve_file(&format!("/{}/%2E%2E/outside/leak.png", b64(&root)), None).0, 403, "encoded dot-dot");
+        assert_eq!(super::serve_file(&format!("/{}/leak.png", b64(&outside.to_string_lossy())), None).0, 403, "unconfigured root");
         std::fs::remove_dir_all(&tmp).ok();
     }
 

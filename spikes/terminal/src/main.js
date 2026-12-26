@@ -494,11 +494,59 @@ function openFile(project, rel, root = project.path) {
   const ss = sideState(project.name); ss.open = true; ss.active = "file";
   render();
 }
+// ---------- rich files: WebKit renders them from chirofile:// (Rust serves the bytes, confined like fs_read) ----------
+const RICH = { pdf: "pdf", png: "image", jpg: "image", jpeg: "image", gif: "image", webp: "image", heic: "image", heif: "image",
+  avif: "image", bmp: "image", ico: "image", svg: "image", tif: "image", tiff: "image",
+  mp4: "video", m4v: "video", mov: "video", webm: "video", mp3: "audio", m4a: "audio", aac: "audio", wav: "audio", ogg: "audio", flac: "audio",
+  html: "html", htm: "html", csv: "csv", tsv: "csv" };
+const richKind = (rel) => RICH[(rel.split(".").pop() || "").toLowerCase()] || null;
+const b64url = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const fileUrl = (root, rel, v) => `chirofile://localhost/${b64url(root)}/${rel.split("/").map(encodeURIComponent).join("/")}?v=${v || 0}`;
+const htmlScripts = new Set();   // HTML files you've allowed to run scripts, this window only
+// CSV/TSV as a table: quoted fields, embedded commas and newlines; first 5,000 rows.
+function parseDelimited(text, sep) {
+  const rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; continue; }
+    if (c === '"') q = true; else if (c === sep) { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; if (rows.length >= 5001) break; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+function csvTable(text, sep, truncated) {
+  const rows = parseDelimited(text, sep), head = rows[0] || [], more = rows.length > 5001 || truncated;
+  return `<div class="vtable"><table><thead><tr><th class="rn"></th>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>`
+    + rows.slice(1, 5001).map((r, n) => `<tr><td class="rn">${n + 1}</td>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")
+    + `</tbody></table></div>${more ? `<div class="vnote">Showing the first ${Math.min(rows.length - 1, 5000).toLocaleString()} rows.</div>` : ""}`;
+}
+
 async function loadViewer(project, scrollTop) {
   const file = fileFor(project.name); if (!file) return;
   const { root, rel } = file, body = $("vbody");
   // The viewer is shared by all tabs, so drop a slow read if you've moved on to something else meanwhile.
   const stale = () => { const now = tab === project.name ? fileFor(tab) : null; return !now || fileKey(now) !== fileKey(file); };
+  const kind = richKind(rel);
+  if (kind && kind !== "csv") {
+    try {
+      const f = await invoke("fs_stat", { root, rel });
+      if (stale()) return;
+      const url = fileUrl(root, rel, f.mtime), key = fileKey(file);
+      body.innerHTML = kind === "pdf" ? `<iframe class="vframe" src="${esc(url)}" title="${esc(rel)}"></iframe>`
+        : kind === "image" ? `<div class="vimg"><img src="${esc(url)}" alt="${esc(rel.split("/").pop())}"></div>`
+        : kind === "video" ? `<div class="vimg"><video class="vmedia" controls preload="metadata" src="${esc(url)}"></video></div>`
+        : kind === "audio" ? `<div class="vimg"><audio controls preload="metadata" src="${esc(url)}"></audio></div>`
+        : `<div class="vbar">${htmlScripts.has(key) ? "Scripts allowed for this page" : "Scripts off"} · <button data-htmlscripts="${esc(key)}">${htmlScripts.has(key) ? "Turn off" : "Allow scripts"}</button></div>`
+          + `<iframe class="vframe" sandbox="${htmlScripts.has(key) ? "allow-scripts" : ""}" src="${esc(url)}" title="${esc(rel)}"></iframe>`;
+      body.classList.add("rich");
+      viewer = { key, mtime: f.mtime };
+      setHTML($("vmeta"), `${(f.size / 1024).toFixed(1)} KB · modified ${age(f.mtime)} ago`);
+    } catch (e) { if (stale()) return; body.classList.remove("rich"); body.innerHTML = `<div class="vnote">Can’t open: ${esc(String(e))}</div>`; viewer = { key: fileKey(file), mtime: 0 }; }
+    return;
+  }
+  body.classList.remove("rich");
   try {
     const f = await invoke("fs_read", { root, rel });
     if (stale()) return;
@@ -506,12 +554,13 @@ async function loadViewer(project, scrollTop) {
     const isMd = /\.(md|markdown)$/i.test(rel);
     let html;
     if (f.binary) html = `<div class="vnote">Binary file (${(f.size / 1024).toFixed(0)} KB). Use Open in VS Code, or Finder.</div>`;
+    else if (kind === "csv") html = csvTable(f.text, /\.tsv$/i.test(rel) ? "\t" : ",", f.truncated);
     else if (isMd) html = `<article class="md">${DOMPurify.sanitize(marked.parse(f.text, { gfm: true }))}</article>`;
     else {
       const lines = f.text.split("\n").slice(0, 20000);
       html = `<pre class="code">${lines.map((l, i) => `<span class="ln">${i + 1}</span>${esc(l)}`).join("\n")}</pre>`;
     }
-    if (f.truncated) html = `<div class="vnote">Showing the first 2 MB of ${(f.size / 1048576).toFixed(1)} MB.</div>` + html;
+    if (f.truncated && kind !== "csv") html = `<div class="vnote">Showing the first 2 MB of ${(f.size / 1048576).toFixed(1)} MB.</div>` + html;
     body.innerHTML = html; body.scrollTop = keep;
     viewer = { key: fileKey(file), mtime: f.mtime };
     setHTML($("vmeta"), `${(f.size / 1024).toFixed(1)} KB · modified ${age(f.mtime)} ago`);
@@ -1059,6 +1108,8 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("[data-newmenu]")) { menuMode = menuMode === "newsess" ? null : "newsess"; render(); return; }
   if (e.target.closest("[data-sessmenu]")) { menuMode = menuMode === "sess" ? null : "sess"; render(); return; }
   if (e.target.closest("#archmenu .mi")) menuMode = null;   // choosing an item closes the menu; its own handler runs below
+  const hs = e.target.closest("[data-htmlscripts]");
+  if (hs) { const k = hs.dataset.htmlscripts; htmlScripts.has(k) ? htmlScripts.delete(k) : htmlScripts.add(k); viewer = { key: null, mtime: 0 }; render(); return; }
   const cp = e.target.closest("[data-copy]"); if (cp) { navigator.clipboard?.writeText(cp.dataset.copy).catch(() => {}); render(); return; }
   const et = e.target.closest("[data-endedtoggle]"); if (et) { endedOpen[tab] = !endedOpen[tab]; try { sessionStorage.setItem("cg-ended-open", JSON.stringify(endedOpen)); } catch {} render(); return; }
   if (e.target.closest("[data-search]")) { menuMode = null; render(); swOpen(); return; }

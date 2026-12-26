@@ -500,6 +500,25 @@
     #viewer { flex:0 0 var(--viewerw, 48%); min-width:320px; max-width:none; }
     #viewgrip { display:none; flex:none; width:6px; margin:0 -3px; position:relative; z-index:3; cursor:col-resize; background:transparent; }
     #viewgrip:hover, #viewgrip.dragging { background:linear-gradient(to right, transparent 2px, var(--blue) 2px, var(--blue) 4px, transparent 4px); }
+    /* ---------- Rich files in the viewer (26 Dec): PDF, images, media and HTML rendered by WebKit; CSV as a table ---------- */
+    #vbody.rich { overflow:hidden; display:flex; flex-direction:column; }
+    .vframe { flex:1; width:100%; min-height:0; border:0; display:block; background:#FFFFFF; }
+    .vimg { flex:1; min-height:0; overflow:auto; display:flex; align-items:flex-start; justify-content:center; padding:20px; background:var(--strip); }
+    .vimg img, .vimg .vmedia { max-width:100%; height:auto; border-radius:6px; box-shadow:0 0 0 .5px rgba(0,0,0,.1), 0 2px 8px rgba(0,0,0,.08); background:#fff; }
+    .vimg audio { width:100%; max-width:560px; margin-top:20px; }
+    .vbar { flex:none; display:flex; align-items:center; gap:8px; padding:6px 12px; font-size:12px; color:var(--mute); border-bottom:var(--hair); background:var(--strip); }
+    .vbar button { border:none; border-radius:999px; padding:3px 10px; background:#E8E8ED; color:var(--ink); font-size:12px; cursor:pointer; }
+    .vtable { display:inline-block; min-width:100%; }
+    .vtable table { border-collapse:separate; border-spacing:0; font:12px/1.5 var(--mono); color:var(--ink); }
+    .vtable th, .vtable td { padding:4px 10px; border-bottom:.5px solid var(--line); border-right:.5px solid var(--line); white-space:nowrap; max-width:420px; overflow:hidden; text-overflow:ellipsis; text-align:left; vertical-align:top; }
+    .vtable thead th { position:sticky; top:0; z-index:1; background:var(--strip); font-family:var(--sans); font-weight:600; border-bottom:.5px solid #C7C7CC; }
+    .vtable .rn { color:var(--mute); text-align:right; position:sticky; left:0; background:var(--strip); }
+    .vtable thead .rn { z-index:2; }
+    .vtable tbody tr:hover td { background:#F2F2F7; } .vtable tbody tr:hover td.rn { background:#E8E8ED; }
+    :root[data-theme="dark"] .vframe { background:#1E1E20; }
+    :root[data-theme="dark"] .vimg img, :root[data-theme="dark"] .vimg .vmedia { box-shadow:0 0 0 .5px rgba(255,255,255,.12); }
+    :root[data-theme="dark"] .vbar button { background:#3A3A3D; }
+    :root[data-theme="dark"] .vtable tbody tr:hover td { background:#2A2A2D; } :root[data-theme="dark"] .vtable tbody tr:hover td.rn { background:#333336; }
   </style>
 </head>
 <body>
