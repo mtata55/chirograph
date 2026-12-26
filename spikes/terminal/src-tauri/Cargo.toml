@@ -14,3 +14,8 @@ portable-pty = "0.9"
 base64 = "0.22"
 libc = "0.2"
 vt100 = "0.15"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Find (⌘F): send NSTextFinder actions to the WKWebView. Already in the build through Tauri; declared to call them.
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSMenuItem"] }

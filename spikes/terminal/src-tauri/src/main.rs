@@ -962,6 +962,28 @@ async fn pty_kill(state: State<'_, Ptys>, id: u32) -> Result<(), String> {
     }).await.map_err(|e| e.to_string())?
 }
 
+/// Send an NSTextFinder action (1 show the find bar, 2 next match, 3 previous) to the window's WKWebView, which
+/// implements macOS's text finder. Checked with respondsToSelector first, so a WebKit without it ignores ⌘F
+/// instead of raising an Objective-C exception.
+#[cfg(target_os = "macos")]
+fn text_finder(app: &tauri::AppHandle, action: isize) {
+    use tauri::Manager;
+    let Some(w) = app.webview_windows().into_values().next() else { return };
+    let _ = w.with_webview(move |pv| unsafe {
+        use objc2::{msg_send, runtime::AnyObject, sel};
+        let wk = pv.inner() as *mut AnyObject;
+        if wk.is_null() { return }
+        let ok: bool = msg_send![wk, respondsToSelector: sel!(performTextFinderAction:)];
+        let Some(mtm) = objc2::MainThreadMarker::new() else { return };
+        if !ok { return }
+        let item = objc2_app_kit::NSMenuItem::new(mtm);
+        item.setTag(action);
+        let _: () = msg_send![wk, performTextFinderAction: &*item];
+    });
+}
+#[cfg(not(target_os = "macos"))]
+fn text_finder(_app: &tauri::AppHandle, _action: isize) {}
+
 struct AppearanceMenu { system: tauri::menu::CheckMenuItem<tauri::Wry>, light: tauri::menu::CheckMenuItem<tauri::Wry>, dark: tauri::menu::CheckMenuItem<tauri::Wry> }
 
 /// Apply the page's appearance choice natively: the window's own look (title bar, menus, the page's
@@ -995,6 +1017,12 @@ fn main() {
             let sub = Submenu::with_items(h, "Appearance", true, &[&system, &light, &dark, &sep, &toggle])?;
             let view = menu.items()?.iter().find_map(|k| k.as_submenu().filter(|s| s.text().map(|t| t == "View").unwrap_or(false)).cloned());
             match view { Some(v) => v.append(&sub)?, None => menu.append(&sub)? }
+            // Edit › Find: macOS's own find bar for the page (NSTextFinder via the web view), as in Safari.
+            let find = MenuItem::with_id(h, "find:1", "Find…", true, Some("CmdOrCtrl+F"))?;
+            let next = MenuItem::with_id(h, "find:2", "Find Next", true, Some("CmdOrCtrl+G"))?;
+            let prev = MenuItem::with_id(h, "find:3", "Find Previous", true, Some("CmdOrCtrl+Shift+G"))?;
+            let edit = menu.items()?.iter().find_map(|k| k.as_submenu().filter(|s| s.text().map(|t| t == "Edit").unwrap_or(false)).cloned());
+            if let Some(e) = edit { e.append(&PredefinedMenuItem::separator(h)?)?; e.append_items(&[&find, &next, &prev])?; }
             app.manage(AppearanceMenu { system, light, dark });
             app.set_menu(menu)?;
             Ok(())
@@ -1012,6 +1040,7 @@ fn main() {
         .on_menu_event(|app, event| {
             use tauri::Emitter;
             if let Some(choice) = event.id().as_ref().strip_prefix("appearance:") { let _ = app.emit("appearance", choice.to_string()); }
+            if let Some(n) = event.id().as_ref().strip_prefix("find:").and_then(|n| n.parse::<isize>().ok()) { text_finder(app, n); }
         })
         .invoke_handler(tauri::generate_handler![default_cwd, projects, add_project, set_appearance, fs_stat, set_project_meta, tmux_titles, sessions, drivers, tmux_sessions, tmux_set_meta, fs_list, fs_read, fs_mtime, touched_files, overview, open_in_editor, read_json, take_requests, list_dir, set_archived, end_external, open_external, load_open, save_open, pty_spawn, pty_list, pty_attach, pty_forget, pty_write, pty_resize, pty_kill])
         .run(tauri::generate_context!())
