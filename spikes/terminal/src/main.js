@@ -111,6 +111,8 @@ const agentTag = (name) => { const d = drivers.find((x) => x.name === name);
   return `<span class="agtag ${FAMILY_TINT[fam] || ""}" title="${esc(name)} session">${esc(name)}</span>`; };
 const caps = (name) => drivers.find((d) => d.name === name)?.capabilities || (name === "claude" ? ["resume", "pid"] : []);
 const isAgent = (name) => caps(name).length > 0;   // status files and sessions written before drivers have no agent: Claude
+const agentName = (name) => ({ claude: "Claude", codex: "Codex", grok: "Grok" })[name] || (name ? name[0].toUpperCase() + name.slice(1) : "agent");
+const endedOpen = (() => { try { return JSON.parse(sessionStorage.getItem("cg-ended-open") || "{}"); } catch { return {}; } })();   // "Recently ended" opened per project
 const defaultAgent = (projectName) => projects.find((p) => p.name === projectName)?.agent || drivers[0]?.name || "claude";
 let tab = null;                 // "overview" | "home" | project name
 const selMap = {};              // project -> item key, or null for the project summary
@@ -766,6 +768,29 @@ $("strip").addEventListener("scroll", hideTip);
 document.addEventListener("mousedown", hideTip, true);
 
 let transitionAt = Infinity;
+// The "+ ▾" menu beside a project's name: every agent, resuming an older session, a terminal.
+function newSessionMenu() {
+  const name = tab, def = defaultAgent(name), kbd = (k) => `<span class="mk">${k}</span>`;
+  const agents = drivers.filter((d) => isAgent(d.name));
+  const resumable = drivers.filter((d) => caps(d.name).includes("resume") && d.picker !== false);
+  return agents.map((d) => `<button class="mi" data-new="${esc(name)}" data-agent="${esc(d.name)}"><span>New ${esc(agentName(d.name))} session</span>${d.name === def ? kbd("⌘T") : ""}</button>`).join("")
+    + (resumable.length ? `<div class="msep"></div>` + resumable.map((d) => `<button class="mi" data-picker="${esc(name)}" data-agent="${esc(d.name)}"><span>Resume an older ${esc(agentName(d.name))} session…</span></button>`).join("") : "")
+    + (termDriver() ? `<div class="msep"></div><button class="mi" data-term="1"><span>Open terminal</span>${kbd("⌃`")}</button>` : "");
+}
+// The "⋯" menu in a session's header: the details that used to be chips, and End.
+function sessionMenu() {
+  const pr = projects.find((p) => p.name === tab), sel = pr ? selectedItem(tab) : null, st = sel?.st;
+  if (!sel) return `<div class="mh mnone">No session selected.</div>`;
+  const c = st?.ctx || null, rows = [];
+  if (st?.session_id) rows.push(`<button class="mi" data-copy="${esc(st.session_id)}"><span>Copy session id</span><span class="mk">${esc(st.session_id.slice(0, 8))}</span></button>`);
+  const ctx = ctxText(st); if (ctx) rows.push(`<div class="mh mnone">${esc(ctx)}</div>`);
+  if (st?.reason) rows.push(`<div class="mh mnone">Last event: ${esc(st.reason)}</div>`);
+  if (disagree(st)) rows.push(`<div class="mh merr">Hooks say ${esc(LBL[st.who])}; Claude's file says ${esc(LBL[disagree(st)])}</div>`);
+  if (st?.source === "claude-file") rows.push(`<div class="mh mnone">State from Claude's session file (no hook event yet)</div>`);
+  if (sel.pane) rows.push(`<div class="msep"></div><button class="mi danger" data-close="${sel.pane.key}"><span>End session</span><span class="mk">⌘⇧T reopens</span></button>`);
+  return rows.join("") || `<div class="mh mnone">Nothing more about this session.</div>`;
+}
+
 function render() {
   itemCache.clear();
   transitionAt = nextTransition(statuses, panes.values());
@@ -818,9 +843,14 @@ function render() {
 
   const menu = $("archmenu");
   if (menuMode) {
-    const anchor = (document.querySelector(".brand") || document.querySelector("[data-brandmenu]")).getBoundingClientRect();
-    menu.style.left = Math.max(8, Math.min(anchor.left, window.innerWidth - 300)) + "px"; menu.style.top = anchor.bottom + 6 + "px";
-    {
+    const anchorEl = document.querySelector({ brand: ".brand", newsess: "[data-newmenu]", sess: "[data-sessmenu]" }[menuMode]);
+    if (!anchorEl) { menuMode = null; menu.style.display = "none"; }
+    else {
+    const anchor = anchorEl.getBoundingClientRect(), rightAligned = menuMode === "sess";
+    menu.style.left = Math.max(8, Math.min(rightAligned ? anchor.right - 280 : anchor.left, window.innerWidth - 300)) + "px"; menu.style.top = anchor.bottom + 6 + "px";
+    if (menuMode === "newsess") setHTML(menu, newSessionMenu());
+    else if (menuMode === "sess") setHTML(menu, sessionMenu());
+    else {
       const archived = projects.filter((p) => p.archived);
       const kbd = (k) => `<span class="mk">${k}</span>`;
       setHTML(menu, (addErr ? `<div class="mh merr">${esc(addErr)}</div>` : "")
@@ -838,6 +868,7 @@ function render() {
         + `<button class="mi" data-undo="1"><span>Reopen last closed</span>${kbd("⌘⇧T")}</button>`);
     }
     menu.style.display = "flex";
+    }
   } else menu.style.display = "none";
 
   const isHome = tab === "home", isOv = tab === "overview";
@@ -880,18 +911,18 @@ function render() {
         <span class="nm"><span class="tl">${agentTag(agentOf(i.st || i.pane))}<span class="t">${esc(i.title)}</span></span><span class="s ${isStopped(i) ? "ask" : ""}" title="${esc(waitTip(i.st))}">${i.waiting ? "Waiting for your first prompt" : isStopped(i) ? esc(askText(i.st)) : LBL[i.who]}${i.pane ? "" : " · outside app"}${disagree(i.st) ? " · ⚠" : ""}</span></span>
         <span class="age" style="color:${isStopped(i) ? (secs(i.since) > STOP_HOT ? "var(--st-red)" : "var(--st-amber)") : ({ g: "var(--st-green)", a: "var(--st-amber)", r: "var(--st-red)" })[health(i)] || "var(--mute)"}" title="${isStopped(i) ? "Stopped on you" : "Last touched by you"}">${age(isStopped(i) ? i.since : touchTs(i))}</span>
       </button>`;
-  setHTML($("rail"), `<div class="pname" data-summary="1" title="Project summary">${esc(project.name)}</div>
-    <div class="goal">${esc(project.goal || project.path)}</div>
+  const defA = defaultAgent(project.name);
+  setHTML($("rail"), `<div class="phead"><div class="pname" data-summary="1" title="${esc(project.goal || project.path)}">${esc(project.name)}</div>
+      <span class="padd"><button class="padd-new" data-new="${esc(project.name)}" title="New ${esc(agentName(defA))} session · ⌘T" aria-label="New ${esc(agentName(defA))} session">+</button><button class="padd-menu ${menuMode === "newsess" ? "open" : ""}" data-newmenu="1" aria-label="More ways to start a session" aria-haspopup="menu" aria-expanded="${menuMode === "newsess"}"><svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 3.5 L5 6.5 L8 3.5"/></svg></button></span></div>
     <div class="seg" role="tablist"><button role="tab" class="${(railMode[tab] || "sessions") === "sessions" ? "on" : ""}" data-rail="sessions">Sessions</button><button role="tab" class="${railMode[tab] === "files" ? "on" : ""}" data-rail="files">Files</button></div>
     ${railMode[tab] === "files" ? filesRail(project) : `${needs.length ? `<div class="sect needs">Needs you</div>` + needs.map(railRow).join("") : ""}
     <div class="sect">Sessions</div>
     ${quiet.map(railRow).join("") || `<div class="goal">${needs.length ? "Nothing else open." : "No live sessions."}</div>`}
-    ${drivers.filter((d) => isAgent(d.name)).map((d) => `<button class="newbtn" data-new="${esc(project.name)}" data-agent="${esc(d.name)}">+ New ${esc(d.name)} session</button>`).join("")}
-    ${termDriver() ? `<button class="newbtn" data-term="1" title="A shell in the side panel, beside ${sel?.pane ? "this session, in its folder" : "the project summary"} · ⌃\`">${termsHere(project.name).length ? "Show" : "Open"} terminal ${sel?.pane ? "beside this session" : ""}</button>` : ""}
-    ${(() => { const ended = endedFor(project); return ended.length ? `<div class="sect" style="margin-top:10px">Recently ended</div>` + ended.map((st) =>
-      `<div class="erow" title="${esc(st.last_prompt || "")}"><span class="nm"><span class="tl">${agentTag(agentOf(st))}<span class="t">${esc(titleOf(st))}</span></span><span class="s">ended ${age(st.last_event_at || st.since)} ago</span></span>
-        <button class="rbtn" data-resume="${esc(st.session_id)}">Resume</button></div>`).join("") : ""; })()}
-    ${drivers.filter((d) => caps(d.name).includes("resume") && d.picker !== false).map((d) => `<button class="newbtn" data-picker="${esc(project.name)}" data-agent="${esc(d.name)}" title="${esc(d.name)}’s own picker of this folder’s past sessions">Resume an older ${esc(d.name)} session…</button>`).join("")}`}`);
+    ${(() => { const ended = endedFor(project); if (!ended.length) return ""; const open = !!endedOpen[project.name];
+      return `<div class="rdiv"></div><button class="sect stoggle" data-endedtoggle="1" aria-expanded="${open}"><span class="caret">${open ? "▾" : "›"}</span>Recently ended (${ended.length})</button>`
+        + (open ? ended.map((st) => `<div class="erow" title="${esc(st.last_prompt || "")}"><span class="nm"><span class="tl">${agentTag(agentOf(st))}<span class="t">${esc(titleOf(st))}</span></span><span class="s">ended ${age(st.last_event_at || st.since)} ago</span></span>
+        <button class="rbtn" data-resume="${esc(st.session_id)}">Resume</button></div>`).join("") : ""); })()}`}
+    ${termDriver() ? `<div class="railfoot"><button class="rfbtn" data-term="1" title="A shell in the side panel, beside ${sel?.pane ? "this session, in its folder" : "the project summary"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10 L10.5 12.5 L7.5 15"/><path d="M12.5 15.5 H16.5"/></svg><span>${termsHere(project.name).length ? "Show terminal" : "Open terminal"}</span><span class="mk">⌃\`</span></button></div>` : ""}`);
 
   // side panel: file viewer + this session's terminals, as tabs
   const ss = sideState(tab), terms = termsHere(tab), vf = fileFor(tab), vrel = vf?.rel;
@@ -975,6 +1006,12 @@ function ctxChip(st) {
   return `<span class="chip" style="color:${col}" title="${esc(tip)}">${pct}% of ${size} context</span>`;
 }
 
+function ctxText(st) {
+  const c = st?.ctx; if (!c || c.used_percentage == null) return "";
+  const size = c.context_window_size >= 1e6 ? (c.context_window_size / 1e6) + "M" : Math.round(c.context_window_size / 1e3) + "k";
+  return `Context: ${Math.round(c.used_percentage)}% of ${size} used${c.model ? " · " + c.model : ""}`;
+}
+
 function card(i, projectName, kind) {
   const ageTs = kind === "age" ? touchTs(i) : i.since;
   const col = kind === "stop" ? (secs(i.since) > STOP_HOT ? "var(--st-red)" : "var(--st-gold)")
@@ -1009,6 +1046,11 @@ document.addEventListener("click", (e) => {
   const un = e.target.closest("[data-unarchive]"); if (un) { setArchived(un.dataset.unarchive, false); return; }
   if (e.target.closest("[data-addproject]")) { addErr = null; menuMode = null; render(); addProject(); return; }
   const bm = e.target.closest("[data-brandmenu]"); if (bm) { addErr = null; menuMode = menuMode === "brand" ? null : "brand"; render(); return; }
+  if (e.target.closest("[data-newmenu]")) { menuMode = menuMode === "newsess" ? null : "newsess"; render(); return; }
+  if (e.target.closest("[data-sessmenu]")) { menuMode = menuMode === "sess" ? null : "sess"; render(); return; }
+  if (e.target.closest("#archmenu .mi")) menuMode = null;   // choosing an item closes the menu; its own handler runs below
+  const cp = e.target.closest("[data-copy]"); if (cp) { navigator.clipboard?.writeText(cp.dataset.copy).catch(() => {}); render(); return; }
+  const et = e.target.closest("[data-endedtoggle]"); if (et) { endedOpen[tab] = !endedOpen[tab]; try { sessionStorage.setItem("cg-ended-open", JSON.stringify(endedOpen)); } catch {} render(); return; }
   if (e.target.closest("[data-search]")) { menuMode = null; render(); swOpen(); return; }
   if (e.target.closest("[data-undo]")) { menuMode = null; render(); undoClose(); return; }
   const ic = e.target.closest("[data-idle]"); if (ic) { idleOpen = !idleOpen; try { sessionStorage.setItem("cg-idle-open", idleOpen ? "1" : "0"); } catch {} render(); return; }

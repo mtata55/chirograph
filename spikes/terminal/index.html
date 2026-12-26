@@ -455,6 +455,26 @@
     .ritem.needs .t { font-weight:600; }
     .ritem .s.ask { color:#B25000; }
     :root[data-theme="dark"] #rail .sect.needs, :root[data-theme="dark"] .ritem .s.ask { color:#FFB340; }
+    #rail .phead { display:flex; align-items:center; gap:8px; padding:0 4px 0 0; margin-bottom:14px; }
+    #rail .phead .pname { flex:1; min-width:0; padding:0 8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .padd { flex:none; display:inline-flex; align-items:center; height:28px; border-radius:8px; }
+    .padd button { border:none; background:transparent; color:var(--ink2); cursor:pointer; height:28px; display:inline-flex; align-items:center; justify-content:center; border-radius:7px; }
+    .padd .padd-new { width:28px; font-size:19px; font-weight:300; line-height:1; }
+    .padd .padd-menu { width:20px; color:var(--mute); }
+    .padd button:hover, .padd .padd-menu.open { background:#E3E3E8; color:var(--ink); }
+    #rail .rdiv { height:.5px; background:#D1D1D6; margin:10px 10px 4px; }
+    #rail .stoggle { display:flex; align-items:center; gap:6px; width:100%; border:none; background:none; cursor:pointer; text-align:left; font-size:13px; font-weight:400; color:var(--mute); padding:8px 10px; border-radius:8px; }
+    #rail .stoggle:hover { background:#E8E8ED; color:var(--ink); }
+    #rail .stoggle .caret { width:10px; font-size:12px; }
+    #rail .railfoot { margin-top:auto; padding-top:12px; }
+    .rfbtn { display:flex; align-items:center; gap:10px; width:100%; min-height:34px; padding:6px 10px; border:none; border-radius:8px; background:none; color:var(--ink2); cursor:pointer; font-size:13px; text-align:left; }
+    .rfbtn span:first-of-type { flex:1; }
+    .rfbtn .mk { color:var(--mute); font-size:12px; }
+    .rfbtn:hover { background:#E8E8ED; color:var(--ink); }
+    #archmenu .mi.danger { color:#D70015; } #archmenu .mi.danger:hover { background:#D70015; color:#fff; }
+    :root[data-theme="dark"] .padd button:hover, :root[data-theme="dark"] .padd .padd-menu.open, :root[data-theme="dark"] #rail .stoggle:hover, :root[data-theme="dark"] .rfbtn:hover { background:#333336; }
+    :root[data-theme="dark"] #rail .rdiv { background:#3A3A3D; }
+    :root[data-theme="dark"] #archmenu .mi.danger { color:#FF6961; } :root[data-theme="dark"] #archmenu .mi.danger:hover { background:#FF453A; color:#1C1C1E; }
   </style>
 </head>
 <body>
