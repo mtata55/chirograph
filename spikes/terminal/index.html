@@ -497,6 +497,9 @@
     #railgrip:hover, #railgrip.dragging { background:linear-gradient(to right, transparent 2px, var(--blue) 2px, var(--blue) 4px, transparent 4px); }
     body.resizing, body.resizing * { cursor:col-resize !important; user-select:none !important; }
     :root.railhidden #rail { display:none !important; }
+    #viewer { flex:0 0 var(--viewerw, 48%); min-width:320px; max-width:none; }
+    #viewgrip { display:none; flex:none; width:6px; margin:0 -3px; position:relative; z-index:3; cursor:col-resize; background:transparent; }
+    #viewgrip:hover, #viewgrip.dragging { background:linear-gradient(to right, transparent 2px, var(--blue) 2px, var(--blue) 4px, transparent 4px); }
   </style>
 </head>
 <body>
@@ -518,6 +521,7 @@
           <div id="outside"></div>
         </div>
       </div>
+      <div id="viewgrip" role="separator" aria-orientation="vertical" aria-label="Resize side panel" title="Drag to resize · double-click to reset · drag shut to hide"></div>
       <aside id="viewer" aria-label="Side panel: file viewer and terminals">
         <div id="stabs"></div>
         <div id="vfile">

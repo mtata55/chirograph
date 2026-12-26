@@ -939,6 +939,7 @@ function render() {
   ss.active = act;
   const vOpen = ss.open && act != null;
   if ($("viewer").classList.contains("open") !== vOpen) $("viewer").classList.toggle("open", vOpen);
+  $("viewgrip").style.display = vOpen ? "block" : "none";
   if (vOpen) {
     setHTML($("stabs"), (vrel ? `<button class="stab ${act === "file" ? "on" : ""}" data-stab="file" title="${esc(vrel)}"><span class="sn">${esc(vrel.split("/").pop())}</span></button>` : "")
       + terms.map((p, n) => `<button class="stab ${act === p.key ? "on" : ""}" data-stab="${p.key}" title="${esc(p.cwd)}"><span class="sn">${p.label ? esc(p.label) : "Terminal" + (terms.length > 1 ? " " + (n + 1) : "")}</span><span class="sx" data-tkill="${p.key}" title="End this terminal">×</span></button>`).join("")
@@ -1155,6 +1156,38 @@ $("railgrip").addEventListener("pointerdown", (e) => {
   grip.addEventListener("pointerup", up, { once: true });
   grip.addEventListener("pointercancel", up, { once: true });
 });
+// The side panel's width, the same way: drag its left edge (the session keeps at least 320 px), double-click
+// to reset to half, drag it nearly shut to hide the panel (as its "Hide ⟩" does).
+const VIEW_KEY = "cg-viewer", VIEW_MIN = 320, CENTER_MIN = 320;
+const viewPref = (() => { try { return JSON.parse(localStorage.getItem(VIEW_KEY) || "{}"); } catch { return {}; } })();
+function applyView() {
+  if (viewPref.w) document.documentElement.style.setProperty("--viewerw", viewPref.w + "px");
+  else document.documentElement.style.removeProperty("--viewerw");
+  try { localStorage.setItem(VIEW_KEY, JSON.stringify(viewPref)); } catch {}
+  requestAnimationFrame(refitVisible);
+}
+applyView();
+$("viewgrip").addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  const grip = e.currentTarget, x0 = e.clientX, w0 = $("viewer").getBoundingClientRect().width, room = $("main").getBoundingClientRect().width;
+  grip.setPointerCapture(e.pointerId); grip.classList.add("dragging"); document.body.classList.add("resizing");
+  let frame = 0, hide = false;
+  const move = (ev) => {
+    const w = w0 - (ev.clientX - x0);
+    hide = w < VIEW_MIN - 80;
+    if (!hide) viewPref.w = Math.round(Math.max(VIEW_MIN, Math.min(room - CENTER_MIN, w)));
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; applyView(); });
+  };
+  const up = () => {
+    grip.removeEventListener("pointermove", move); grip.classList.remove("dragging"); document.body.classList.remove("resizing");
+    if (hide && tab && tab !== "home" && tab !== "overview") { sideState(tab).open = false; render(); }
+    applyView();
+  };
+  grip.addEventListener("pointermove", move);
+  grip.addEventListener("pointerup", up, { once: true });
+  grip.addEventListener("pointercancel", up, { once: true });
+});
+$("viewgrip").addEventListener("dblclick", () => { delete viewPref.w; applyView(); });
 $("railgrip").addEventListener("dblclick", () => { railPref.w = RAIL_DEFAULT; railPref.hidden = false; applyRail(); });
 window.addEventListener("keydown", (e) => {   // ⌃⌘S: Show/Hide Sidebar, the macOS convention
   if (e.ctrlKey && e.metaKey && !e.altKey && e.code === "KeyS") { railPref.hidden = !railPref.hidden; applyRail(); e.preventDefault(); e.stopPropagation(); }
