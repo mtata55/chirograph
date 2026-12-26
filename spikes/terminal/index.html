@@ -483,10 +483,15 @@
     .hmore:hover, .hmore.open { background:#E8E8ED; color:var(--ink); }
     :root[data-theme="dark"] #shead .hstate.needs { color:#FFB340; } :root[data-theme="dark"] #shead .hstate.busy { color:#64A8FF; }
     :root[data-theme="dark"] .hmore:hover, :root[data-theme="dark"] .hmore.open { background:#333336; }
+    /* ---------- One title bar (26 Dec): the window's traffic lights sit in the tab strip; the breadcrumb row is gone ---------- */
+    #strip { padding:8px 10px 8px 0; min-height:46px; }
+    .pins { padding-left:84px; }
+    #crumb { display:none; }
+    :root.fullscreen .pins { padding-left:12px; }
   </style>
 </head>
 <body>
-  <div id="strip"></div>
+  <div id="strip" data-tauri-drag-region></div>
   <div id="tabtip" role="tooltip"></div>
   <div id="archmenu" role="menu"></div>
   <div id="crumb"><div class="box"><span class="c1" id="c1"></span><span class="sep">/</span><span id="c2"></span><span class="sep">/</span><span class="c3" id="c3"></span><span class="hint">⌘0 overview · ⌘1–9 or ⌃Tab tabs · ⌘T new session in this project</span></div></div>

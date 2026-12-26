@@ -833,12 +833,12 @@ function render() {
   // Chirograph's own "Apple menu": the mark opens the Overview (⌘0); the chevron opens the app-level menu.
   const NIB = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5 L18 10 L12 21.5 L6 10 Z"/><path d="M12 10.5 V16"/><circle cx="12" cy="10" r="1.3" fill="currentColor"/></svg>`;
   const ovBtn = `<span class="brand ${tab === "overview" ? "on" : ""} ${menuMode === "brand" ? "open" : ""}"><button class="bmark" data-tab="overview" data-tip="Overview\nAreas and projects · ⌘0" aria-label="Overview">${NIB}${ovBroken ? `<span class="fdot" title="${ovBroken} floor${ovBroken === 1 ? "" : "s"} broken"></span>` : ""}</button><button class="bcaret" data-brandmenu="1" aria-label="Chirograph menu" aria-haspopup="menu" aria-expanded="${menuMode === "brand"}"><svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 3.5 L5 6.5 L8 3.5"/></svg></button></span>`;
-  setHTML($("strip"), `<span class="pins">${ovBtn}</span>`
+  setHTML($("strip"), `<span class="pins" data-tauri-drag-region>${ovBtn}</span>`
     + (active.length ? `<span class="gsep"></span>` + active.map((x) => projTab(x, "actv")).join("") : "")
     + (idle.length ? `<span class="gsep"></span><button class="ptab idlechip ${idleOpen ? "on" : ""}" data-idle="1" aria-expanded="${idleOpen}" title="Not touched in 72h and nothing running. Click to ${idleOpen ? "collapse" : "expand"}."><span class="caret">${idleOpen ? "▾" : "▸"}</span>Idle · ${idle.length}${idleOpen ? "" : idleWorst}</button>` : "")
     + (idleOpen ? idle.map((x) => projTab(x, "ingroup")).join("") + `<span class="gend"></span>` : (activeIdle ? projTab(activeIdle, "pinned") : ""))
     + `<button class="ptab plus" data-addproject="1" title="Add a folder as a project" aria-label="Add a folder as a project">+</button>`
-    + `<span class="statuspins">${homeBtn}</span>`);
+    + `<span class="statuspins" data-tauri-drag-region>${homeBtn}</span>`);
   revealTab();
 
   const menu = $("archmenu");
@@ -1116,6 +1116,10 @@ window.addEventListener("keydown", (e) => {
     if (t) { tab = t; render(); e.preventDefault(); }
   } else if (e.key === "t" && tab && tab !== "home" && tab !== "overview") { newSession(tab); e.preventDefault(); }
 }, true);
+// Full screen hides the window's traffic lights, so the strip gives their space back.
+const markFullscreen = () => document.documentElement.classList.toggle("fullscreen", window.innerWidth === screen.width && window.innerHeight === screen.height);
+markFullscreen();
+window.addEventListener("resize", markFullscreen);
 window.addEventListener("resize", () => { for (const p of panes.values()) if (p.el.classList.contains("on")) p.fit.fit(); });
 
 // ---------- ⌘K: filter or create (Rex's session picker) ----------
