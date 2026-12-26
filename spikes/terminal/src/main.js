@@ -75,6 +75,10 @@ const isUnseen = (i) => !!(i?.st && i.who === "me" && !i.st.wait && ["turn_end",
 // What a stopped session waits on (the hook's `wait`: tool and target, plus the agent's own words), as one line.
 const waitText = (st) => { const w = st?.who === "me" && st?.wait; if (!w) return "";
   return w.tool ? `${w.tool}${w.target ? " · " + w.target : ""}` : (w.message || ""); };
+// What a stopped session asks of you, as one line: "Approve · Write main.js", "Answer · which branch?".
+const askText = (st) => { const w = st?.wait, verb = st?.reason === "question" ? "Answer" : "Approve";
+  if (w?.tool) return `${verb} · ${w.tool}${w.target ? " " + (w.target.length > 48 ? "…" + w.target.slice(-46) : w.target) : ""}`;
+  return w?.message ? `${verb} · ${w.message}` : (st?.reason === "question" ? "Answer a question" : "Approve a permission"); };
 const waitTip = (st) => { const w = st?.wait; return w ? [w.message, w.tool && w.target ? `${w.tool}: ${w.target}` : ""].filter(Boolean).join("\n") : ""; };
 const LBL = { terminal: "Terminal", me: "Your move", agent: "Agent moving", starting: "Starting", dead: "Dead · no SessionEnd", ended: "Ended", unknown: "Unknown" };
 const AUTO_NAME = /^[a-z0-9-]+-[0-9a-f]{2}$/;   // Claude's placeholder names, e.g. "my-app-54"
@@ -869,16 +873,19 @@ function render() {
   const sel = its.find((i) => i.key === selMap[tab]) || null;
   if (selMap[tab] && !sel) selMap[tab] = null;
 
-  // rail
+  // rail: what needs you (a permission or a question, principle 1) above everything that's quiet
+  const needs = its.filter(isStopped), quiet = its.filter((i) => !isStopped(i));
+  const railRow = (i) => `<button class="ritem ${sel && sel.key === i.key ? "on" : ""} ${isUnseen(i) ? "new" : ""} ${isStopped(i) ? "needs" : ""}" data-item="${esc(i.key)}" title="${esc(i.st?.last_prompt || i.title)}">
+        <span class="dot ${i.who === "agent" || i.who === "starting" ? "live" : ""} ${isUnseen(i) ? "unseen" : ""}" style="background:${COL[i.who]}" ${isUnseen(i) ? 'title="Finished, not seen yet"' : ""}></span>
+        <span class="nm"><span class="tl">${agentTag(agentOf(i.st || i.pane))}<span class="t">${esc(i.title)}</span></span><span class="s ${isStopped(i) ? "ask" : ""}" title="${esc(waitTip(i.st))}">${i.waiting ? "Waiting for your first prompt" : isStopped(i) ? esc(askText(i.st)) : LBL[i.who]}${i.pane ? "" : " · outside app"}${disagree(i.st) ? " · ⚠" : ""}</span></span>
+        <span class="age" style="color:${isStopped(i) ? (secs(i.since) > STOP_HOT ? "var(--st-red)" : "var(--st-amber)") : ({ g: "var(--st-green)", a: "var(--st-amber)", r: "var(--st-red)" })[health(i)] || "var(--mute)"}" title="${isStopped(i) ? "Stopped on you" : "Last touched by you"}">${age(isStopped(i) ? i.since : touchTs(i))}</span>
+      </button>`;
   setHTML($("rail"), `<div class="pname" data-summary="1" title="Project summary">${esc(project.name)}</div>
     <div class="goal">${esc(project.goal || project.path)}</div>
     <div class="seg" role="tablist"><button role="tab" class="${(railMode[tab] || "sessions") === "sessions" ? "on" : ""}" data-rail="sessions">Sessions</button><button role="tab" class="${railMode[tab] === "files" ? "on" : ""}" data-rail="files">Files</button></div>
-    ${railMode[tab] === "files" ? filesRail(project) : `<div class="sect">Sessions</div>
-    ${its.map((i) => `<button class="ritem ${sel && sel.key === i.key ? "on" : ""} ${isUnseen(i) ? "new" : ""}" data-item="${esc(i.key)}" title="${esc(i.st?.last_prompt || i.title)}">
-        <span class="dot ${i.who === "agent" || i.who === "starting" ? "live" : ""} ${isUnseen(i) ? "unseen" : ""}" style="background:${COL[i.who]}" ${isUnseen(i) ? 'title="Finished, not seen yet"' : ""}></span>
-        <span class="nm"><span class="tl">${agentTag(agentOf(i.st || i.pane))}<span class="t">${esc(i.title)}</span></span><span class="s" title="${esc(waitTip(i.st))}">${i.waiting ? "Waiting for your first prompt" : waitText(i.st) ? (i.st.wait.tool ? (i.st.reason === "question" ? "Answer " : "Approve ") : "") + esc(waitText(i.st)) : LBL[i.who]}${i.pane ? "" : " · outside app"}${disagree(i.st) ? " · ⚠" : ""}</span></span>
-        <span class="age" style="color:${isStopped(i) ? (secs(i.since) > STOP_HOT ? "var(--st-red)" : "var(--st-amber)") : ({ g: "var(--st-green)", a: "var(--st-amber)", r: "var(--st-red)" })[health(i)] || "var(--mute)"}" title="${isStopped(i) ? "Stopped on you" : "Last touched by you"}">${age(isStopped(i) ? i.since : touchTs(i))}</span>
-      </button>`).join("") || `<div class="goal">No live sessions.</div>`}
+    ${railMode[tab] === "files" ? filesRail(project) : `${needs.length ? `<div class="sect needs">Needs you</div>` + needs.map(railRow).join("") : ""}
+    <div class="sect">Sessions</div>
+    ${quiet.map(railRow).join("") || `<div class="goal">${needs.length ? "Nothing else open." : "No live sessions."}</div>`}
     ${drivers.filter((d) => isAgent(d.name)).map((d) => `<button class="newbtn" data-new="${esc(project.name)}" data-agent="${esc(d.name)}">+ New ${esc(d.name)} session</button>`).join("")}
     ${termDriver() ? `<button class="newbtn" data-term="1" title="A shell in the side panel, beside ${sel?.pane ? "this session, in its folder" : "the project summary"} · ⌃\`">${termsHere(project.name).length ? "Show" : "Open"} terminal ${sel?.pane ? "beside this session" : ""}</button>` : ""}
     ${(() => { const ended = endedFor(project); return ended.length ? `<div class="sect" style="margin-top:10px">Recently ended</div>` + ended.map((st) =>
