@@ -491,6 +491,12 @@
     .pins { padding-left:84px; }
     #crumb { display:none; }
     :root.fullscreen .pins { padding-left:12px; }
+    /* ---------- Resizable sidebar (26 Dec): drag its edge, like Finder; drag nearly shut or ⌃⌘S to hide ---------- */
+    #rail { flex:0 0 var(--railw, 250px); }
+    #railgrip { flex:none; width:6px; margin:0 -3px; position:relative; z-index:3; cursor:col-resize; background:transparent; }
+    #railgrip:hover, #railgrip.dragging { background:linear-gradient(to right, transparent 2px, var(--blue) 2px, var(--blue) 4px, transparent 4px); }
+    body.resizing, body.resizing * { cursor:col-resize !important; user-select:none !important; }
+    :root.railhidden #rail { display:none !important; }
   </style>
 </head>
 <body>
@@ -502,6 +508,7 @@
     <div id="overview"></div>
     <div id="home"></div>
     <nav id="rail"></nav>
+    <div id="railgrip" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize · double-click to reset · ⌃⌘S hides the sidebar"></div>
     <main id="main">
       <div id="center">
         <div id="summary"></div>

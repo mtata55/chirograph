@@ -875,6 +875,7 @@ function render() {
   $("home").style.display = isHome ? "block" : "none";
   $("overview").style.display = isOv ? "block" : "none";
   $("rail").style.display = isHome || isOv ? "none" : "flex";
+  $("railgrip").style.display = isHome || isOv ? "none" : "";
   $("main").style.display = isHome || isOv ? "none" : "flex";
 
   if (isOv) {
@@ -1125,6 +1126,39 @@ const markFullscreen = () => document.documentElement.classList.toggle("fullscre
 markFullscreen();
 window.addEventListener("resize", markFullscreen);
 window.addEventListener("resize", () => { for (const p of panes.values()) if (p.el.classList.contains("on")) p.fit.fit(); });
+
+// ---------- the sidebar's width: drag its edge (200–480 px, remembered), double-click to reset, drag nearly
+// shut or ⌃⌘S to hide it. Visible terminals refit as it moves. ----------
+const RAIL_KEY = "cg-rail", RAIL_DEFAULT = 250, RAIL_MIN = 200, RAIL_MAX = 480;
+const railPref = (() => { try { return JSON.parse(localStorage.getItem(RAIL_KEY) || "{}"); } catch { return {}; } })();
+const refitVisible = () => { for (const p of panes.values()) if (p.el.classList.contains("on")) p.fit.fit(); };
+function applyRail() {
+  document.documentElement.style.setProperty("--railw", (railPref.w || RAIL_DEFAULT) + "px");
+  document.documentElement.classList.toggle("railhidden", !!railPref.hidden);
+  try { localStorage.setItem(RAIL_KEY, JSON.stringify(railPref)); } catch {}
+  requestAnimationFrame(refitVisible);
+}
+applyRail();
+$("railgrip").addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  const grip = e.currentTarget, x0 = e.clientX, w0 = $("rail").getBoundingClientRect().width;
+  grip.setPointerCapture(e.pointerId); grip.classList.add("dragging"); document.body.classList.add("resizing");
+  let frame = 0;
+  const move = (ev) => {
+    const w = w0 + ev.clientX - x0;
+    if (w < RAIL_MIN - 60) { railPref.hidden = true; }
+    else { railPref.hidden = false; railPref.w = Math.max(RAIL_MIN, Math.min(RAIL_MAX, Math.round(w))); }
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; applyRail(); });
+  };
+  const up = () => { grip.removeEventListener("pointermove", move); grip.classList.remove("dragging"); document.body.classList.remove("resizing"); applyRail(); };
+  grip.addEventListener("pointermove", move);
+  grip.addEventListener("pointerup", up, { once: true });
+  grip.addEventListener("pointercancel", up, { once: true });
+});
+$("railgrip").addEventListener("dblclick", () => { railPref.w = RAIL_DEFAULT; railPref.hidden = false; applyRail(); });
+window.addEventListener("keydown", (e) => {   // ⌃⌘S: Show/Hide Sidebar, the macOS convention
+  if (e.ctrlKey && e.metaKey && !e.altKey && e.code === "KeyS") { railPref.hidden = !railPref.hidden; applyRail(); e.preventDefault(); e.stopPropagation(); }
+}, true);
 
 // ---------- ⌘K: filter or create (Rex's session picker) ----------
 // One list of live sessions and project tabs. Order is facts only: stopped on you (longest first), then the
