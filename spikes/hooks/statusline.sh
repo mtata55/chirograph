@@ -2,7 +2,8 @@
 # Chirograph status line wrapper.
 # 1. Records this session's context-window usage (documented statusLine payload) to
 #    ~/.chirograph/ctx/<session_id>.json for the app's session header.
-# 2. Prints the user's original status line, unchanged.
+# 2. Prints context use first ("Context 39% of 1M used", as Codex and Grok show in their own footers),
+#    then the user's original status line, unchanged.
 # Never fails the status line: recording errors are ignored.
 
 DIR="${CHIROGRAPH_HOME:-$HOME/.chirograph}/ctx"
@@ -22,6 +23,11 @@ payload=$(cat)
     }' > "$DIR/$sid.json.tmp" && mv -f "$DIR/$sid.json.tmp" "$DIR/$sid.json"
   fi
 } 2>/dev/null
+
+# --- context use, in Claude's own footer: the session header shows it only as a warning past 80% ---
+ctx=$(printf '%s' "$payload" | /usr/bin/jq -r '.context_window as $c | if ($c.used_percentage // null) == null then empty
+  else "Context \($c.used_percentage | round)% of \(if ($c.context_window_size // 0) >= 1000000 then "\(($c.context_window_size / 1000000 * 10 | round) / 10)M" else "\(($c.context_window_size // 0) / 1000 | round)k" end) used" end' 2>/dev/null)
+[ -n "$ctx" ] && printf "%s · " "$ctx"
 
 # --- original status line (from ~/.claude/settings.json before 16 Dec 2026; GovEVA segment removed 23 Dec 2026) ---
 # status-line.txt is written by getriff 1.1.12 and later; dm-status.txt is the fallback until then.
