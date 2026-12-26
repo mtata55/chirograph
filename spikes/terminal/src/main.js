@@ -905,7 +905,11 @@ function render() {
   if (selMap[tab] && !sel) selMap[tab] = null;
 
   // rail: what needs you (a permission or a question, principle 1) above everything that's quiet
-  const needs = its.filter(isStopped), quiet = its.filter((i) => !isStopped(i));
+  // Needs you: longest wait first (alarm order). Sessions: most recently touched by you first (your last prompt,
+  // else when it started), so what you haven't touched sinks on its own; ended and dead ones always last.
+  const gone = (i) => i.who === "ended" || i.who === "dead";
+  const needs = its.filter(isStopped).sort((a, b) => secs(b.since) - secs(a.since));
+  const quiet = its.filter((i) => !isStopped(i)).sort((a, b) => (gone(a) - gone(b)) || (secs(touchTs(a)) - secs(touchTs(b))));
   const railRow = (i) => `<button class="ritem ${sel && sel.key === i.key ? "on" : ""} ${isUnseen(i) ? "new" : ""} ${isStopped(i) ? "needs" : ""}" data-item="${esc(i.key)}" title="${esc(i.st?.last_prompt || i.title)}">
         <span class="dot ${i.who === "agent" || i.who === "starting" ? "live" : ""} ${isUnseen(i) ? "unseen" : ""}" style="background:${COL[i.who]}" ${isUnseen(i) ? 'title="Finished, not seen yet"' : ""}></span>
         <span class="nm"><span class="tl">${agentTag(agentOf(i.st || i.pane))}<span class="t">${esc(i.title)}</span></span><span class="s ${isStopped(i) ? "ask" : ""}" title="${esc(waitTip(i.st))}">${i.waiting ? "Waiting for your first prompt" : isStopped(i) ? esc(askText(i.st)) : LBL[i.who]}${i.pane ? "" : " · outside app"}${disagree(i.st) ? " · ⚠" : ""}</span></span>
