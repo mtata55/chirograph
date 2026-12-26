@@ -974,14 +974,18 @@ function render() {
   }
 
   const st = sel.st;
+  // Header: what it is and where it stands, in words; details live in the ⋯ menu.
+  const stopped = isStopped(sel), pct = st?.ctx?.used_percentage;
+  // Words are escaped; age() is a live <time> element that refresh.js keeps current between redraws.
+  const status = sel.waiting ? "Waiting for your first prompt"
+    : stopped ? `${esc(askText(st))} · ${age(sel.since)}`
+    : sel.who === "agent" || sel.who === "starting" ? `Working · ${age(sel.since)}`
+    : sel.who === "me" ? `Finished · ${age(sel.since)} ago`
+    : `${esc(LBL[sel.who])}${sel.since ? " · " + age(sel.since) + " ago" : ""}`;
   setHTML($("shead"), `${agentTag(agentOf(st || sel.pane))}<span class="title" title="${esc(st?.last_prompt || "")}">${esc(sel.title)}</span>
-    <span class="chip state" style="color:${COL[sel.who]}">● ${LBL[sel.who]} · ${age(sel.since)}</span>
-    ${ctxChip(st)}
-    ${waitText(st) ? `<span class="chip wait" title="${esc(waitTip(st))}">${esc(waitText(st))}</span>` : st?.reason ? `<span class="chip">${esc(st.reason)}</span>` : ""}
-    ${st ? `<span class="chip">${esc(st.session_id.slice(0, 8))}</span>` : ""}
-    ${disagree(st) ? `<span class="chip" style="color:var(--st-warn);border-color:#F0C4B0" title="Spike 1 evidence">⚠ hooks: ${LBL[st.who]} · claude file: ${LBL[disagree(st)]}</span>` : ""}
-    ${st?.source === "claude-file" ? `<span class="chip" title="No hook event yet for this session; state comes from Claude's own session file">claude file</span>` : ""}
-    ${sel.pane ? `<button class="x" data-close="${sel.pane.key}" title="End this session and close its terminal. ⌘⇧T resumes it.">End</button>` : ""}`);
+    ${pct >= 80 ? ctxChip(st) : ""}
+    <span class="hstate ${stopped ? "needs" : sel.who === "agent" || sel.who === "starting" ? "busy" : ""}" title="${esc(waitTip(st))}">${status}</span>
+    <button class="hmore ${menuMode === "sess" ? "open" : ""}" data-sessmenu="1" aria-label="Session details and End" aria-haspopup="menu" aria-expanded="${menuMode === "sess"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>`);
   $("panes").style.display = sel.pane ? "block" : "none";
   $("outside").style.display = sel.pane ? "none" : "flex";
   if (!sel.pane) {

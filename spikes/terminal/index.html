@@ -475,6 +475,14 @@
     :root[data-theme="dark"] .padd button:hover, :root[data-theme="dark"] .padd .padd-menu.open, :root[data-theme="dark"] #rail .stoggle:hover, :root[data-theme="dark"] .rfbtn:hover { background:#333336; }
     :root[data-theme="dark"] #rail .rdiv { background:#3A3A3D; }
     :root[data-theme="dark"] #archmenu .mi.danger { color:#FF6961; } :root[data-theme="dark"] #archmenu .mi.danger:hover { background:#FF453A; color:#1C1C1E; }
+    #shead { gap:12px; padding:14px 24px; }
+    #shead .hstate { flex:none; font-size:13px; color:var(--mute); white-space:nowrap; max-width:46%; overflow:hidden; text-overflow:ellipsis; }
+    #shead .hstate.needs { color:#B25000; font-weight:600; }
+    #shead .hstate.busy { color:#0066CC; }
+    .hmore { flex:none; width:30px; height:28px; border:none; border-radius:7px; background:transparent; color:var(--mute); cursor:pointer; display:inline-flex; align-items:center; justify-content:center; }
+    .hmore:hover, .hmore.open { background:#E8E8ED; color:var(--ink); }
+    :root[data-theme="dark"] #shead .hstate.needs { color:#FFB340; } :root[data-theme="dark"] #shead .hstate.busy { color:#64A8FF; }
+    :root[data-theme="dark"] .hmore:hover, :root[data-theme="dark"] .hmore.open { background:#333336; }
   </style>
 </head>
 <body>
