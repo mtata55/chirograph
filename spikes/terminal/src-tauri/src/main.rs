@@ -459,7 +459,8 @@ fn resolve_in_project(root: &str, rel: &str) -> Result<std::path::PathBuf, Strin
     Ok(full)
 }
 
-const SKIP_DIRS: &[&str] = &[".git", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", "target", "dist", ".next", ".DS_Store", ".idea"];
+const SKIP_DIRS: &[&str] = &[".git", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", "target", "dist", ".next", ".DS_Store", ".idea",
+    ".cache", ".tox", ".turbo", ".parcel-cache", ".svelte-kit", ".yarn", ".pnpm-store", ".npm", ".gradle", ".terraform", ".godot", ".Trash"];
 
 #[derive(Serialize)]
 struct Entry { name: String, dir: bool, size: u64 }
@@ -596,7 +597,8 @@ fn fs_mtime(root: String, rel: String) -> Result<u64, String> {
 }
 
 /// Every file under a project folder, as paths relative to it, for ⌘P. Same confinement as fs_list; skips
-/// SKIP_DIRS and hidden folders, never follows a symlink, stops at 20,000 files and 16 levels.
+/// SKIP_DIRS (VCS, dependency and cache folders) but not other hidden folders such as .chirograph or .claude,
+/// never follows a symlink, stops at 20,000 files and 16 levels.
 #[tauri::command]
 async fn fs_walk(root: String) -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || walk_project(&root)).await.map_err(|e| e.to_string())?
@@ -611,7 +613,7 @@ fn walk_project(root: &str) -> Result<Vec<String>, String> {
             let Ok(ft) = e.file_type() else { continue };
             if ft.is_symlink() { continue }
             if ft.is_dir() {
-                if depth < 16 && !name.starts_with('.') && !SKIP_DIRS.contains(&name.as_str()) { stack.push((e.path(), depth + 1)); }
+                if depth < 16 && !SKIP_DIRS.contains(&name.as_str()) { stack.push((e.path(), depth + 1)); }
             } else if ft.is_file() && name != ".DS_Store" {
                 if let Ok(rel) = e.path().strip_prefix(&base) { out.push(rel.to_string_lossy().to_string()); }
                 if out.len() >= 20_000 { out.sort(); return Ok(out) }
@@ -1274,12 +1276,15 @@ mod tests {
         assert_eq!(super::serve_file(&format!("/{}/../outside/leak.png", b64(&root)), None).0, 403, "dot-dot escape");
         assert_eq!(super::serve_file(&format!("/{}/%2E%2E/outside/leak.png", b64(&root)), None).0, 403, "encoded dot-dot");
         assert_eq!(super::serve_file(&format!("/{}/leak.png", b64(&outside.to_string_lossy())), None).0, 403, "unconfigured root");
-        // ⌘P's file list: inside the project only, no symlinked escapes, no hidden or skipped folders
+        // ⌘P's file list: inside the project only, no symlinked escapes, no skipped folders; other hidden folders are listed
         std::fs::create_dir_all(proj.join(".git")).unwrap(); std::fs::write(proj.join(".git/config"), "x").unwrap();
+        std::fs::create_dir_all(proj.join(".chirograph")).unwrap(); std::fs::write(proj.join(".chirograph/logo.html"), "x").unwrap();
+        std::fs::create_dir_all(proj.join(".cache/x")).unwrap(); std::fs::write(proj.join(".cache/x/blob"), "x").unwrap();
         std::fs::create_dir_all(proj.join("node_modules/m")).unwrap(); std::fs::write(proj.join("node_modules/m/i.js"), "x").unwrap();
         let all = super::walk_project(&root).unwrap();
         assert!(all.contains(&"memos/a.md".to_string()) && all.contains(&"memos/clip.mp4".to_string()));
-        assert!(!all.iter().any(|f| f.starts_with(".git") || f.starts_with("node_modules") || f == "link.txt"), "{all:?}");
+        assert!(!all.iter().any(|f| f.starts_with(".git/") || f.starts_with("node_modules") || f.starts_with(".cache") || f == "link.txt"), "{all:?}");
+        assert!(all.contains(&".chirograph/logo.html".to_string()), "hidden folders are listed: {all:?}");
         assert!(super::walk_project(&outside.to_string_lossy()).is_err(), "unconfigured root");
         std::fs::remove_dir_all(&tmp).ok();
     }
