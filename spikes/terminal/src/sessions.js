@@ -76,16 +76,16 @@ export function restoreAction(saved, list, panes, statuses, caps) {
 export function sessionMatch(words, metadata, excerpts = []) {
   const title = metadata.toLowerCase();
   const missing = words.filter(w => !title.includes(w));
-  if (!missing.length) return "";
+  if (!missing.length) return [];
   const remaining = new Set(missing), parts = [];
   for (const excerpt of excerpts) {
-    const text = excerpt.toLowerCase();
-    if (missing.every(w => text.includes(w))) return excerpt;
-    const found = [...remaining].filter(w => text.includes(w));
+    const hits = new Set(excerpt.words); // literal hits from grep
+    if (missing.every(w => hits.has(w))) return [excerpt];
+    const found = [...remaining].filter(w => hits.has(w));
     if (found.length) {
       parts.push(excerpt);
       for (const w of found) remaining.delete(w);
     }
   }
-  return remaining.size ? null : parts.join(" … ");
+  return remaining.size ? null : parts;
 }

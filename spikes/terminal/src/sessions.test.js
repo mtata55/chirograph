@@ -48,11 +48,12 @@ test("restore never launches a duplicate for ambiguous tmux metadata or an obsol
 
 test("session search combines excerpts within a session and prefers one complete excerpt", () => {
   const words = ["budget", "travel"];
-  const prompts = ["Travel dates", "Annual budget"];
-  assert.equal(sessionMatch(words, "Planning", prompts), "Travel dates … Annual budget");
-  assert.equal(sessionMatch(words, "Planning", [...prompts, "Travel budget"]), "Travel budget");
-  assert.equal(sessionMatch(words, "Planning", prompts.slice(0, 1)), null);
-  assert.equal(sessionMatch(words, "Travel", prompts), "Annual budget");
-  assert.equal(sessionMatch(words, "Travel budget"), "");
-  assert.equal(sessionMatch([], "Planning", prompts), "");
+  const prompts = [{ text: "Travel dates", words: ["travel"], ts: "2026-01-03" }, { text: "Annual budget", words: ["budget"], ts: "2026-01-02" }];
+  const both = { text: "Travel budget", words, ts: "2026-01-01" };
+  assert.deepEqual(sessionMatch(words, "Planning", prompts), prompts);
+  assert.deepEqual(sessionMatch(words, "Planning", [...prompts, both]), [both]);
+  assert.deepEqual(sessionMatch(words, "Planning", prompts.slice(0, 1)), null);
+  assert.deepEqual(sessionMatch(words, "Travel", prompts), [prompts[1]]);
+  assert.deepEqual(sessionMatch(words, "Travel budget"), []);
+  assert.deepEqual(sessionMatch([], "Planning", prompts), []);
 });

@@ -2,7 +2,7 @@
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
-use std::io::{self, BufRead, BufReader, Seek, SeekFrom};
+use std::io::{self, BufRead, BufReader, Seek, SeekFrom, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
@@ -15,11 +15,18 @@ pub struct Touched {
     count: u64,
 }
 
+#[derive(Clone, Serialize)]
+pub struct Prompt {
+    ts: String,
+    text: String,
+    words: Vec<String>,
+}
+
 #[derive(Default)]
 struct Index {
     identity: (u64, u64),
     offset: u64,
-    prompts: Vec<(PathBuf, String, String)>, // cwd, session id, hook excerpt in log order
+    prompts: Vec<(PathBuf, String, Prompt)>, // cwd, session id, hook excerpt in log order
     files: HashMap<PathBuf, Touched>,
     sessions: HashMap<(String, String), String>,
 }
@@ -73,8 +80,15 @@ impl Index {
                     .as_str()
                     .filter(|s| !s.trim().is_empty())
                 {
-                    self.prompts
-                        .push((cwd.into(), sid.into(), text.chars().take(120).collect()));
+                    self.prompts.push((
+                        cwd.into(),
+                        sid.into(),
+                        Prompt {
+                            ts: ts.into(),
+                            words: vec![],
+                            text: text.chars().take(120).collect(),
+                        },
+                    ));
                 }
             }
             let last = self.sessions.entry((cwd.into(), sid.into())).or_default();
@@ -115,11 +129,11 @@ impl Index {
         }
     }
 
-    fn excerpts(&self, roots: &[&str]) -> HashMap<String, Vec<String>> {
-        let mut out = HashMap::<String, Vec<String>>::new();
-        for (cwd, sid, text) in self.prompts.iter().rev() {
+    fn excerpts(&self, roots: &[&str]) -> HashMap<String, Vec<Prompt>> {
+        let mut out = HashMap::<String, Vec<Prompt>>::new();
+        for (cwd, sid, prompt) in self.prompts.iter().rev() {
             if roots.iter().any(|root| cwd.starts_with(root)) {
-                out.entry(sid.clone()).or_default().push(text.clone());
+                out.entry(sid.clone()).or_default().push(prompt.clone());
             }
         }
         out
@@ -161,8 +175,80 @@ pub fn touched(root: &Path, base: &Path) -> Result<Vec<Touched>, String> {
     query(|index| index.touched(root, base))
 }
 
-pub fn prompts(roots: &[&str]) -> Result<HashMap<String, Vec<String>>, String> {
-    query(|index| index.excerpts(roots))
+// Feed only scoped prompt text to grep, one line per excerpt. Keep ids, dates,
+// commands and file paths out of the searchable text. No shell or temporary files.
+fn grep_prompts(
+    mut groups: HashMap<String, Vec<Prompt>>,
+    words: &[String],
+) -> Result<HashMap<String, Vec<Prompt>>, String> {
+    use std::process::{Command, Stdio};
+    let mut lines = String::new();
+    let mut rows = Vec::new();
+    for prompt in groups.values_mut().flatten() {
+        lines.push_str(&prompt.text.replace(['\n', '\r', '\0'], " ").to_lowercase());
+        lines.push('\n');
+        rows.push(prompt);
+    }
+    if rows.is_empty() {
+        return Ok(groups);
+    }
+    for word in words {
+        let mut child = Command::new("/usr/bin/grep")
+            .env("LC_ALL", "C")
+            .args(["-nF", "-e", &word.to_lowercase()])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        let mut input = child.stdin.take().unwrap();
+        // Drain stdout while writing so a large result cannot fill both pipes.
+        let bytes = lines.as_bytes();
+        let output = std::thread::scope(|scope| -> io::Result<_> {
+            let writer = scope.spawn(move || input.write_all(bytes));
+            let result = child.wait_with_output()?;
+            writer.join().unwrap()?;
+            Ok(result)
+        })
+        .map_err(|e| e.to_string())?;
+        if output.status.code() == Some(1) {
+            continue;
+        }
+        if !output.status.success() {
+            return Err("grep failed".into());
+        }
+        for line in String::from_utf8_lossy(&output.stdout).lines() {
+            let n = line
+                .split_once(':')
+                .and_then(|(n, _)| n.parse::<usize>().ok())
+                .and_then(|n| n.checked_sub(1))
+                .ok_or("Invalid grep result")?;
+            rows.get_mut(n)
+                .ok_or("Invalid grep line")?
+                .words
+                .push(word.clone());
+        }
+    }
+    groups.retain(|_, prompts| {
+        prompts.retain(|p| !p.words.is_empty());
+        !prompts.is_empty()
+    });
+    Ok(groups)
+}
+
+pub fn prompts(roots: &[&str], words: Vec<String>) -> Result<HashMap<String, Vec<Prompt>>, String> {
+    if words.is_empty() {
+        return Ok(HashMap::new());
+    }
+    if words.len() > 32
+        || words
+            .iter()
+            .any(|w| w.is_empty() || w.len() > 512 || w.contains(char::is_whitespace))
+    {
+        return Err("Invalid search terms".into());
+    }
+    // Release the shared event index before starting any processes.
+    grep_prompts(query(|index| index.excerpts(roots))?, &words)
 }
 
 pub fn counts(roots: &[(&str, &str)], since: &str) -> Result<HashMap<String, u32>, String> {
@@ -200,13 +286,40 @@ mod tests {
             ("/abc", "prompt", "outside"),
             ("/a", "tool:post", "ignored"),
         ] {
-            index.record(serde_json::json!({"session_id":"one","cwd":cwd,"type":kind,"detail":{"prompt":text}}));
+            index.record(serde_json::json!({"session_id":"one","ts":"2026-01-02T23:10:00Z","cwd":cwd,"type":kind,"detail":{"prompt":text}}));
         }
         index.record(serde_json::json!({"session_id":"two","cwd":"/other","event":"UserPromptSubmit","detail":{"prompt":"x".repeat(140)}}));
         let hits = index.excerpts(&["/a", "/other"]);
-        assert_eq!(hits["one"], ["second", "first"]);
-        assert_eq!(hits["two"][0].len(), 120);
+        assert_eq!(
+            hits["one"]
+                .iter()
+                .map(|p| p.text.as_str())
+                .collect::<Vec<_>>(),
+            ["second", "first"]
+        );
+        assert_eq!(hits["one"][0].ts, "2026-01-02T23:10:00Z");
+        assert_eq!(hits["two"][0].text.len(), 120);
         assert!(index.excerpts(&[]).is_empty());
+    }
+
+    #[test]
+    fn grep_matches_literal_words_per_prompt() {
+        let mut index = Index::default();
+        for (id, text) in [
+            ("a", "Travel\nplans"),
+            ("a", "Budget [x]"),
+            ("b", "unrelated"),
+        ] {
+            index.record(serde_json::json!({"session_id":id,"cwd":"/p","type":"prompt","detail":{"prompt":text}}));
+        }
+        let hits = grep_prompts(
+            index.excerpts(&["/p"]),
+            &["TRAV".into(), "[x]".into(), "-v".into(), "missing".into()],
+        )
+        .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits["a"][0].words, ["[x]"]);
+        assert_eq!(hits["a"][1].words, ["TRAV"]);
     }
 
     #[test]

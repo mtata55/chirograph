@@ -252,7 +252,12 @@
     #switcher .swrow { width:100%; display:flex; align-items:center; gap:8px; padding:8px 10px; border:none; border-radius:9px; background:none; text-align:left; cursor:pointer; color:inherit; font-size:14px; }
     #switcher .swrow.on { background:#EFEEE9; }
     #switcher .swt { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    #switcher .swexcerpt { display:block; white-space:normal; overflow-wrap:anywhere; margin-top:3px; opacity:.82; }
+    #switcher .swexcerpt { display:block; white-space:normal; overflow-wrap:anywhere; line-height:1.4; }
+    #switcher .swexcerpt + .swexcerpt { margin-top:4px; }
+    #switcher .swdate { font-size:12px; font-variant-numeric:tabular-nums; opacity:.82; margin-right:8px; white-space:nowrap; }
+    #switcher .swmeta { display:block; margin-top:4px; font-size:12px; opacity:.78; overflow:hidden; text-overflow:ellipsis; }
+    #switcher mark { background:#ffe28b; color:#372807; border-radius:3px; font-weight:600; }
+    #switcher .swcreate { margin-top:6px; border-top:1px solid rgba(127,127,127,.25); padding-top:5px; }
     #switcher .sws { flex:none; color:var(--mute); font-size:12px; max-width:46%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     #switcher .swp { width:14px; text-align:center; color:var(--mute); flex:none; }
     #switcher .swempty { padding:14px; color:var(--mute); font-size:13px; }

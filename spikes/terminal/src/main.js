@@ -1338,6 +1338,7 @@ function fileRows(q) {
 }
 function swRows(q) {
   if (sw.mode === "files") return fileRows(q);
+  if (sw.request) return [];
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const hit = (txt) => words.every((w) => txt.toLowerCase().includes(w));
   const sess = [], past = [], live = new Set();
@@ -1359,12 +1360,34 @@ function swRows(q) {
   sess.sort((a, b) => { const x = rank(a), y = rank(b); return x[0] - y[0] || x[1] - y[1]; });
   const projs = projects.map((p) => ({ kind: "project", p, text: `${p.name} ${p.goal || ""} ${p.area || ""}` }));
   past.sort((a, b) => (b.st.last_event_at || "").localeCompare(a.st.last_event_at || ""));
-  const rows = [...sess, ...projs.filter(r => hit(r.text)), ...past].slice(0, 40);
+  const rows = [...sess, ...projs.filter(r => hit(r.text)), ...past];
+  if (words.length) {
+    const current = rows.findIndex(r => r.i && r.p.name === tab && r.i.key === selMap[tab]);
+    if (current >= 0) {
+      const [row] = rows.splice(current, 1);
+      rows.push({ ...row, current: true });
+    }
+  }
+  rows.splice(40);
   const here = projects.find((p) => p.name === tab) || projects.find((p) => p.name === selItemProject());
   if (q.trim() && here && !sw.request) rows.push({ kind: "create", p: here, label: q.trim() });
   return rows;
 }
 function selItemProject() { return tab && tab !== "home" && tab !== "overview" ? tab : null; }
+// Highlight literal words in plain text before inserting escaped fragments.
+function swHighlight(text, query) {
+  const words = query.trim().split(/\s+/).filter(Boolean).sort((a,b) => b.length - a.length);
+  if (!words.length) return esc(text);
+  const pattern = words.map(w => w.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&")).join("|");
+  return text.split(new RegExp(`(${pattern})`, "gi"))
+    .map((part, n) => n % 2 ? `<mark>${esc(part)}</mark>` : esc(part)).join("");
+}
+function swPromptDate(ts) {
+  const date = new Date(ts);
+  if (!ts || !Number.isFinite(date.getTime())) return "";
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short",
+    year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+}
 function swRender() {
   sw.rows = swRows(sw.input.value); sw.idx = Math.min(sw.idx, Math.max(0, sw.rows.length - 1));
   const notice = sw.mode === "go" && sw.input.value.trim() && (sw.request ? "Searching prompt history…" : sw.warning);
@@ -1374,45 +1397,69 @@ function swRender() {
       return `<button class="swrow ${on}" data-sw="${n}"><span class="swp">${r.open ? "●" : r.touched ? "◦" : ""}</span><span class="swt">${esc(r.rel.slice(slash + 1))}</span><span class="sws">${esc(other + (slash > 0 ? r.rel.slice(0, slash) : ""))}${r.open ? " · open" : r.touched ? " · touched by an agent" : ""}</span></button>`; }
     if (r.kind === "session" || r.kind === "resume") {
       const i = r.i, title = i ? i.title : titleOf(r.st);
-      const info = i ? `${esc(waitText(i.st) || LBL[i.who])} · ${age(isStopped(i) ? i.since : touchTs(i))}`
-        : `Resume · ${esc((r.st.last_event_at || "").slice(0, 10))}`;
-      const preview = r.excerpt ? `<small class="swexcerpt">${esc(r.excerpt)}</small>` : "";
-      return `<button class="swrow ${on}" data-sw="${n}">${agentTag(agentOf(r.st || i.st || i.pane))}<span class="swt">${esc(title)}${preview}</span><span class="sws">${esc(r.p.name)} · ${info}</span></button>`;
+      const agent = agentOf(r.st || i.st || i.pane);
+      const action = r.current ? "Current session" : i ? "Switch" : "Resume";
+      const prompt = r.excerpt.map(({text, ts}) => {
+        const date = swPromptDate(ts);
+        const when = date ? `<span class="swdate">${esc(date)}</span>` : "";
+        return `<span class="swexcerpt">${when}${swHighlight(text, sw.input.value)}</span>`;
+      }).join("");
+      const context = `${esc(r.p.name)} · ${esc(agentName(agent))}`;
+      const heading = swHighlight(title, sw.input.value);
+      const content = prompt ? `${prompt}<span class="swmeta">${context} · ${heading}</span>` : heading;
+      const info = prompt ? action : i
+        ? `${esc(r.p.name)} · ${r.current ? action : esc(waitText(i.st) || LBL[i.who])} · ${age(isStopped(i) ? i.since : touchTs(i))}`
+        : `${esc(r.p.name)} · Resume · ended ${esc(swPromptDate(r.st.last_event_at))}`;
+      return `<button class="swrow ${on}" data-sw="${n}">${agentTag(agent)}<span class="swt">${content}</span><span class="sws">${info}</span></button>`;
     }
     if (r.kind === "project") return `<button class="swrow ${on}" data-sw="${n}"><span class="swp">▦</span><span class="swt">${esc(r.p.name)}</span><span class="sws">${r.p.archived ? "archived · " : ""}project</span></button>`;
-    return `<button class="swrow ${on}" data-sw="${n}"><span class="swp">+</span><span class="swt">New ${esc(defaultAgent(r.p.name))} session “${esc(r.label)}”</span><span class="sws">in ${esc(r.p.name)}</span></button>`;
+    return `<div class="swcreate"><button class="swrow ${on}" data-sw="${n}"><span class="swp">+</span><span class="swt">Start new ${esc(agentName(defaultAgent(r.p.name)))} session “${esc(r.label)}”</span><span class="sws">in ${esc(r.p.name)}</span></button></div>`;
   }).join("");
   const banner = notice ? `<div class="swempty">${notice}</div>` : "";
   setHTML(sw.list, banner + buttons || `<div class="swempty">${sw.mode === "files" ? (projects.some((p) => p.name === tab) ? (fileIndex[tab]?.loading ? "Listing files…" : "No file matches.") : "Open a project tab first: ⌘P searches that project's files.") : "Nothing matches. Open a project tab first to create a session here."}</div>`);
   sw.list.querySelector(".swrow.on")?.scrollIntoView({ block: "nearest" });
 }
-function swOpen(mode = "go") {
-  sw.mode = mode;
+function resetSearch() {
+  clearTimeout(sw.request?.timer);
+  sw.request = null;
   sw.history.clear();
   sw.warning = "";
-  sw.request = null;
-  if (mode === "go") {
-    const request = sw.request = invoke("prompt_history");
-    request.then(history => {
-      if (sw.request === request) sw.history = new Map(Object.entries(history));
-    }, () => {
-      if (sw.request === request) sw.warning = "Prompt history unavailable. Searching titles and projects only.";
-    }).finally(() => {
-      if (sw.request !== request) return;
+  sw.idx = 0;
+}
+function swSearch() {
+  resetSearch();
+  const words = [...new Set(sw.input.value.toLowerCase().split(/\s+/).filter(Boolean))];
+  if (sw.mode === "go" && words.length) {
+    const request = sw.request = {};
+    request.timer = setTimeout(async () => {
+      try {
+        const hits = await invoke("search_prompts", { words });
+        if (request !== sw.request) return;
+        sw.history = new Map(Object.entries(hits));
+      } catch {
+        if (request !== sw.request) return;
+        sw.warning = "Prompt search unavailable. Searching titles and projects only.";
+      }
       sw.request = null;
-      if (sw.input.value.trim()) swRender();
-    });
+      swRender();
+      if (request.enter && !sw.warning) swPick();
+    }, 100);
   }
+  swRender();
+}
+function swOpen(mode = "go") {
+  resetSearch();
+  sw.mode = mode;
   if (!sw.el) {
     sw.el = document.createElement("div"); sw.el.id = "switcher";
     sw.el.innerHTML = `<div class="swbox"><input class="swin" placeholder="Search sessions, prompts and projects, or create…" spellcheck="false" autocomplete="off"><div class="swlist"></div></div>`;
     document.body.appendChild(sw.el);
     sw.input = sw.el.querySelector(".swin"); sw.list = sw.el.querySelector(".swlist");
-    sw.input.addEventListener("input", () => { sw.idx = 0; swRender(); });
+    sw.input.addEventListener("input", swSearch);
     sw.el.addEventListener("mousedown", (e) => { if (e.target === sw.el) swClose(); });
     sw.list.addEventListener("click", (e) => { const b = e.target.closest("[data-sw]"); if (b) { sw.idx = Number(b.dataset.sw); swPick(); } });
     sw.input.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowDown") { sw.idx = Math.min(sw.idx + 1, sw.rows.length - 1); swRender(); e.preventDefault(); }
+      if (e.key === "ArrowDown") { sw.idx = Math.min(sw.idx + 1, Math.max(0, sw.rows.length - 1)); swRender(); e.preventDefault(); }
       else if (e.key === "ArrowUp") { sw.idx = Math.max(sw.idx - 1, 0); swRender(); e.preventDefault(); }
       else if (e.key === "Enter") { swPick(); e.preventDefault(); }
       else if (e.key === "Escape") { swClose(); e.preventDefault(); }
@@ -1424,14 +1471,14 @@ function swOpen(mode = "go") {
 }
 function swClose() {
   if (!sw.el) return;
-  sw.request = null;
-  sw.history.clear();
+  resetSearch();
   sw.rows = [];
   sw.el.style.display = "none";
   setHTML(sw.list, "");
   selectedItem(tab)?.pane?.term.focus();
 }
 async function swPick() {
+  if (sw.request) { sw.request.enter = true; return; }
   const r = sw.rows[sw.idx]; if (!r) return;
   swClose();
   if (r.kind === "resume") {
