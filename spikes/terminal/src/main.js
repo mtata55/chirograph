@@ -300,7 +300,7 @@ async function closePane(key) {
   const p = panes.get(key); if (!p) return;
   if (!p.exited && p.id) await invoke("pty_kill", { id: p.id }).catch(() => {});
   if (p.id) await invoke("pty_forget", { id: p.id }).catch(() => {});
-  setGpu(p, false); p.term.dispose(); p.el.remove(); panes.delete(key); askedFile.delete(key);
+  setGpu(p, false); p.term.dispose(); p.el.remove(); panes.delete(key); fileSets.delete("pane:" + key);
   if (p.id != null) for (const t of panes.values()) if (t.owner === p.id) t.owner = null;   // never kill a shell with its session
   if (selMap[p.project] === "pane:" + key) selMap[p.project] = null;
   render();
@@ -414,11 +414,26 @@ const DIR_FRESH = 3000;       // a folder on screen is re-read this often, so ch
 const openDirs = new Set();   // "project:rel"
 const touchedCache = {};      // project -> { at, list }
 // A file view is { root, rel }: root is the configured project folder it lives in, not always the tab's own (D-034).
-const viewerFile = {};        // project tab -> file you opened there | null
-const askedFile = new Map();  // pane key -> file that session asked to show; `fresh` until you've seen it
+// Files open in the side panel, as tabs. They belong to the session they're beside ("pane:<key>"), or to the
+// project when no session is selected ("proj:<name>"). `cur` is the file tab showing; `fresh` marks a file a
+// session asked to show that you haven't looked at yet.
+const fileSets = new Map();   // owner -> { list: [{ root, rel }], cur: fileKey | null, fresh }
 const selPane = (name) => { const k = selMap[name]; return k && k.startsWith("pane:") ? Number(k.slice(5)) : null; };
-const fileFor = (name) => askedFile.get(selPane(name)) || viewerFile[name] || null;
 const fileKey = (f) => f.root + "|" + f.rel;
+const ownerOf = (name) => { const p = selPane(name); return p != null ? "pane:" + p : "proj:" + name; };
+const fileSet = (owner) => { if (!fileSets.has(owner)) fileSets.set(owner, { list: [], cur: null, fresh: false }); return fileSets.get(owner); };
+function addFile(owner, f, fresh = false) {
+  const set = fileSet(owner), k = fileKey(f);
+  if (!set.list.some((x) => fileKey(x) === k)) set.list.push({ root: f.root, rel: f.rel });
+  set.cur = k; if (fresh) set.fresh = true;
+}
+function closeFile(owner, k) {
+  const set = fileSets.get(owner); if (!set) return;
+  const i = set.list.findIndex((x) => fileKey(x) === k); if (i < 0) return;
+  set.list.splice(i, 1);
+  if (set.cur === k) set.cur = set.list.length ? fileKey(set.list[Math.min(i, set.list.length - 1)]) : null;
+}
+const fileFor = (name) => { const set = fileSets.get(ownerOf(name)); return set?.cur ? set.list.find((x) => fileKey(x) === set.cur) || null : null; };
 const isShown = (project, rel, root = project.path) => { const f = fileFor(project.name); return !!f && f.root === root && f.rel === rel; };
 let viewer = { key: null, mtime: 0 };   // what #vbody currently shows
 const joinRel = (a, b) => (a ? a + "/" + b : b);
@@ -489,8 +504,7 @@ function filesRail(project) {
 }
 
 function openFile(project, rel, root = project.path) {
-  askedFile.delete(selPane(project.name));
-  viewerFile[project.name] = { root, rel }; viewer = { key: null, mtime: 0 };
+  addFile(ownerOf(project.name), { root, rel }); viewer = { key: null, mtime: 0 };
   const ss = sideState(project.name); ss.open = true; ss.active = "file";
   render();
 }
@@ -575,7 +589,7 @@ function openAbsolute(path, asker = null) {
   if (!match?.rel) return false;
   const {project: home, root, rel} = match;
   if (asker) {
-    askedFile.set(asker.key, { root, rel, fresh: true });
+    addFile("pane:" + asker.key, { root, rel }, true);
     if (tab === asker.project && selPane(tab) === asker.key) viewer = { key: null, mtime: 0 };
     render(); return true;
   }
@@ -979,8 +993,8 @@ function render() {
     ${termDriver() ? `<div class="railfoot"><button class="rfbtn" data-term="1" title="A shell in the side panel, beside ${sel?.pane ? "this session, in its folder" : "the project summary"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10 L10.5 12.5 L7.5 15"/><path d="M12.5 15.5 H16.5"/></svg><span>${termsHere(project.name).length ? "Show terminal" : "Open terminal"}</span><span class="mk">⌃\`</span></button></div>` : ""}`);
 
   // side panel: file viewer + this session's terminals, as tabs
-  const ss = sideState(tab), terms = termsHere(tab), vf = fileFor(tab), vrel = vf?.rel;
-  if (vf?.fresh) { vf.fresh = false; ss.open = true; ss.active = "file"; }   // first look at a file this session asked to show
+  const ss = sideState(tab), terms = termsHere(tab), vf = fileFor(tab), vrel = vf?.rel, fset = fileSets.get(ownerOf(tab));
+  if (fset?.fresh) { fset.fresh = false; ss.open = true; ss.active = "file"; }   // first look at a file this session asked to show
   let act = ss.active;
   if (act === "file" && !vrel) act = null;
   if (typeof act === "number" && !terms.some((p) => p.key === act)) act = null;
@@ -990,7 +1004,8 @@ function render() {
   if ($("viewer").classList.contains("open") !== vOpen) $("viewer").classList.toggle("open", vOpen);
   $("viewgrip").style.display = vOpen ? "block" : "none";
   if (vOpen) {
-    setHTML($("stabs"), (vrel ? `<button class="stab ${act === "file" ? "on" : ""}" data-stab="file" title="${esc(vrel)}"><span class="sn">${esc(vrel.split("/").pop())}</span></button>` : "")
+    setHTML($("stabs"), (fset?.list || []).map((f) => { const k = fileKey(f), on = act === "file" && fset.cur === k;
+        return `<button class="stab ${on ? "on" : ""}" data-sfile="${esc(k)}" title="${esc(f.root + "/" + f.rel)}"><span class="sn">${esc(f.rel.split("/").pop())}</span><span class="sx" data-sfclose="${esc(k)}" title="Close this file">×</span></button>`; }).join("")
       + terms.map((p, n) => `<button class="stab ${act === p.key ? "on" : ""}" data-stab="${p.key}" title="${esc(p.cwd)}"><span class="sn">${p.label ? esc(p.label) : "Terminal" + (terms.length > 1 ? " " + (n + 1) : "")}</span><span class="sx" data-tkill="${p.key}" title="End this terminal">×</span></button>`).join("")
       + (termDriver() ? `<button class="stab plus" data-tnew="1" title="New terminal ${sel?.pane ? "beside this session" : "in this project"}">+</button>` : "")
       + `<button class="stab" id="shide" data-shide="1" title="Hide the panel. Terminals keep running. ⌃\`">Hide ⟩</button>`);
@@ -1138,7 +1153,9 @@ document.addEventListener("click", (e) => {
   const rm = e.target.closest("[data-rail]"); if (rm) { railMode[tab] = rm.dataset.rail; render(); return; }
   const dr = e.target.closest("[data-dir]"); if (dr) { const k = tab + ":" + dr.dataset.dir; openDirs.has(k) ? openDirs.delete(k) : openDirs.add(k); render(); return; }
   const fl = e.target.closest("[data-file]"); if (fl) { const pr = projects.find((p) => p.name === tab); if (pr) openFile(pr, fl.dataset.file, fl.dataset.root); return; }
-  if (e.target.closest("#vclose")) { askedFile.delete(selPane(tab)); viewerFile[tab] = null; viewer = { key: null, mtime: 0 }; render(); return; }
+  if (e.target.closest("#vclose")) { const set = fileSets.get(ownerOf(tab)); if (set?.cur) closeFile(ownerOf(tab), set.cur); viewer = { key: null, mtime: 0 }; render(); return; }
+  const sfc = e.target.closest("[data-sfclose]"); if (sfc) { closeFile(ownerOf(tab), sfc.dataset.sfclose); viewer = { key: null, mtime: 0 }; render(); return; }
+  const sf = e.target.closest("[data-sfile]"); if (sf) { const set = fileSets.get(ownerOf(tab)); if (set) set.cur = sf.dataset.sfile; const ss = sideState(tab); ss.open = true; ss.active = "file"; render(); return; }
   if (e.target.closest("#vcode")) { const f = fileFor(tab); if (f) invoke("open_in_editor", { root: f.root, rel: f.rel }).catch((er) => console.warn(er)); return; }
   const va = e.target.closest("#vbody a[href]");
   if (va) {
