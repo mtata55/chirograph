@@ -721,6 +721,11 @@ function openTerminal(name, fresh = false) {
   const sel = selectedItem(name), project = projects.find((p) => p.name === name);
   newSession(name, { agent: drv, owner: sel?.pane?.id ?? null, cwd: sel?.st?.cwd || sel?.pane?.cwd || project.path });
 }
+// The rail's viewer button: bring back this session's open files, or pick one when there are none.
+function openViewer() {
+  if (!fileFor(tab)) { swOpen("files"); return; }
+  const ss = sideState(tab); ss.open = true; ss.active = "file"; render();
+}
 function toggleTerminal() {
   if (!tab || tab === "home" || tab === "overview") return;
   const ss = sideState(tab);
@@ -1035,7 +1040,8 @@ function render() {
       return `<div class="rdiv"></div><button class="sect stoggle" data-endedtoggle="1" aria-expanded="${open}"><span class="caret">${open ? "▾" : "›"}</span>Recently ended (${ended.length})</button>`
         + (open ? ended.map((st) => `<div class="erow" title="${esc(st.last_prompt || "")}"><span class="nm"><span class="tl">${agentTag(agentOf(st))}<span class="t">${esc(titleOf(st))}</span></span><span class="s">ended ${age(st.last_event_at || st.since)} ago</span></span>
         <button class="rbtn" data-resume="${esc(st.session_id)}">Resume</button></div>`).join("") : ""); })()}`}
-    ${termDriver() ? `<div class="railfoot"><button class="rfbtn" data-term="1" title="A shell in the side panel, beside ${sel?.pane ? "this session, in its folder" : "the project summary"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10 L10.5 12.5 L7.5 15"/><path d="M12.5 15.5 H16.5"/></svg><span>${termsHere(project.name).length ? "Show terminal" : "Open terminal"}</span><span class="mk">⌃\`</span></button></div>` : ""}`);
+    <div class="railfoot"><button class="rfbtn" data-viewer="1" title="${fileFor(tab) ? "Show the files open beside this session" : "Pick a file to read beside this session"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 H14 L19 8.5 V20.5 H6 Z"/><path d="M14 3.5 V8.5 H19"/><path d="M9 13 H16 M9 16.5 H14"/></svg><span>${fileFor(tab) ? "Show viewer" : "Open viewer"}</span>${fileFor(tab) ? "" : `<span class="mk">⌘P</span>`}</button>
+    ${termDriver() ? `<button class="rfbtn" data-term="1" title="A shell in the side panel, beside ${sel?.pane ? "this session, in its folder" : "the project summary"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10 L10.5 12.5 L7.5 15"/><path d="M12.5 15.5 H16.5"/></svg><span>${termsHere(project.name).length ? "Show terminal" : "Open terminal"}</span><span class="mk">⌃\`</span></button>` : ""}</div>`);
 
   // side panel: file viewer + this session's terminals, as tabs
   const ss = sideState(tab), terms = termsHere(tab), vf = fileFor(tab), vrel = vf?.rel, fset = fileSets.get(ownerOf(tab));
@@ -1194,6 +1200,7 @@ document.addEventListener("click", (e) => {
   const orow = e.target.closest("[data-ovrow]"); if (orow) { ov.open = ov.open === orow.dataset.ovrow ? null : orow.dataset.ovrow; render(); return; }
   const tk = e.target.closest("[data-tkill]"); if (tk) { rememberPane(Number(tk.dataset.tkill)); closePane(Number(tk.dataset.tkill)); return; }
   if (e.target.closest("[data-tnew]")) { openTerminal(tab, true); return; }
+  if (e.target.closest("[data-viewer]")) { openViewer(); return; }
   if (e.target.closest("[data-term]")) { openTerminal(tab); return; }
   if (e.target.closest("[data-shide]")) { sideState(tab).open = false; render(); return; }
   const sb = e.target.closest("[data-stab]");
