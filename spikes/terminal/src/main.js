@@ -80,7 +80,7 @@ const askText = (st) => { const w = st?.wait, verb = st?.reason === "question" ?
   if (w?.tool) return `${verb} · ${w.tool}${w.target ? " " + (w.target.length > 48 ? "…" + w.target.slice(-46) : w.target) : ""}`;
   return w?.message ? `${verb} · ${w.message}` : (st?.reason === "question" ? "Answer a question" : "Approve a permission"); };
 const waitTip = (st) => { const w = st?.wait; return w ? [w.message, w.tool && w.target ? `${w.tool}: ${w.target}` : ""].filter(Boolean).join("\n") : ""; };
-const LBL = { terminal: "Terminal", me: "Your move", agent: "Agent moving", starting: "Starting", dead: "Dead · no SessionEnd", ended: "Ended", unknown: "Unknown" };
+const LBL = { terminal: "Terminal", me: "Finished", agent: "Agent moving", starting: "Starting", dead: "Dead · no SessionEnd", ended: "Ended", unknown: "Unknown" };
 const AUTO_NAME = /^[a-z0-9-]+-[0-9a-f]{2}$/;   // Claude's placeholder names, e.g. "my-app-54"
 // A session's name: one you gave it, else the title its agent set for the terminal (as Rex's tabs do),
 // else its first prompt. Spinner glyphs go; a bare program name or the default "Claude Code" isn't a title.
@@ -402,6 +402,10 @@ function health(i) {
   const s = secs(touchTs(i)); return s < H72 ? "g" : s < HOT_SECS ? "a" : "r";
 }
 const isStopped = (i) => stopped(i.who, i.st?.reason);
+// The rail's second line for a quiet session: what it's doing now, or the last thing it did (D-046), from the hook.
+// Sessions recorded before the hook wrote these fall back to the plain state.
+const actionText = (i) => (i.who === "agent" || i.who === "starting") ? (i.st?.doing || i.st?.last_action || "Working")
+  : i.who === "me" ? (i.st?.last_action || "Finished") : LBL[i.who];
 function projState(p) {
   const its = items(p).filter((i) => i.who !== "ended" && i.who !== "dead" && i.who !== "terminal");
   const stops = its.filter(isStopped);
@@ -1030,7 +1034,7 @@ function render() {
     : (i.who === "agent" || i.who === "starting") ? "work" : isUnseen(i) ? "unseen" : gone(i) ? "gone" : "none";
   const railRow = (i) => `<button class="ritem ${sel && sel.key === i.key ? "on" : ""} ${isUnseen(i) ? "new" : ""} ${isStopped(i) ? "needs" : ""}" data-item="${esc(i.key)}" title="${esc(i.st?.last_prompt || i.title)}">
         <span class="dot ${dotKind(i)}" title="${{ "needs": "Stopped on you", "needs hot": "Stopped on you", work: "Agent working", unseen: "Finished, not seen yet", gone: LBL[i.who], none: "" }[dotKind(i)]}"></span>
-        <span class="nm"><span class="tl">${agentTag(agentOf(i.st || i.pane))}<span class="t">${esc(i.title)}</span></span><span class="s ${isStopped(i) ? "ask" : ""}" title="${esc(waitTip(i.st))}">${i.waiting ? "Waiting for your first prompt" : isStopped(i) ? esc(askText(i.st)) : LBL[i.who]}${i.pane ? "" : " · outside app"}${disagree(i.st) ? " · ⚠" : ""}</span></span>
+        <span class="nm"><span class="tl">${agentTag(agentOf(i.st || i.pane))}<span class="t">${esc(i.title)}</span></span><span class="s ${isStopped(i) ? "ask" : ""}" title="${esc(waitTip(i.st))}">${i.waiting ? "Waiting for your first prompt" : isStopped(i) ? esc(askText(i.st)) : esc(actionText(i))}${i.pane ? "" : " · outside app"}${disagree(i.st) ? " · ⚠" : ""}</span></span>
         <span class="age" style="color:${isStopped(i) ? (secs(i.since) > STOP_HOT ? "var(--st-red)" : "var(--st-amber)") : ({ g: "var(--st-green)", a: "var(--st-amber)", r: "var(--st-red)" })[health(i)] || "var(--mute)"}" title="${isStopped(i) ? "Stopped on you" : "Last touched by you"}">${age(isStopped(i) ? i.since : touchTs(i))}</span>
       </button>`;
   const defA = defaultAgent(project.name);
@@ -1109,7 +1113,7 @@ function render() {
   // Words are escaped; age() is a live <time> element that refresh.js keeps current between redraws.
   const status = sel.waiting ? "Waiting for your first prompt"
     : stopped ? `${esc(askText(st))} · ${age(sel.since)}`
-    : sel.who === "agent" || sel.who === "starting" ? `Working · ${age(sel.since)}`
+    : sel.who === "agent" || sel.who === "starting" ? `${esc(st?.doing || "Working")} · ${age(sel.since)}`
     : sel.who === "me" ? `Finished · ${age(sel.since)} ago`
     : `${esc(LBL[sel.who])}${sel.since ? " · " + age(sel.since) + " ago" : ""}`;
   setHTML($("shead"), `${agentTag(agentOf(st || sel.pane))}<span class="title" title="${esc(st?.last_prompt || "")}">${esc(sel.title)}</span>
@@ -1153,7 +1157,7 @@ function card(i, projectName, kind) {
     : (i.who === "me" ? "var(--st-gold)" : COL[i.who]);
   return `<button class="card" data-go="${esc(projectName)}" data-item="${esc(i.key)}">
     <span class="big" style="color:${col}">${age(ageTs)}</span>
-    <span><span class="meta">${agentTag(agentOf(i.st || i.pane))} ${esc(projectName)}${isArchived(projectName) ? " (archived)" : ""} · ${LBL[i.who]}${waitText(i.st) ? " · " + esc(waitText(i.st)) : i.st?.reason ? " · " + esc(i.st.reason) : ""}${i.pane ? "" : " · outside app"}</span>
+    <span><span class="meta">${agentTag(agentOf(i.st || i.pane))} ${esc(projectName)}${isArchived(projectName) ? " (archived)" : ""} · ${isStopped(i) ? `Waiting on you${waitText(i.st) ? " · " + esc(waitText(i.st)) : ""}` : esc(actionText(i))}${i.pane ? "" : " · outside app"}</span>
     <span class="ttl">${esc(i.st?.last_prompt || i.title)}</span></span></button>`;
 }
 function crumb(a, b, c) {
@@ -1445,7 +1449,7 @@ function swRender() {
       const heading = swHighlight(title, sw.input.value);
       const content = prompt ? `${prompt}<span class="swmeta">${context} · ${heading}</span>` : heading;
       const info = prompt ? action : i
-        ? `${esc(r.p.name)} · ${r.current ? action : esc(waitText(i.st) || LBL[i.who])} · ${age(isStopped(i) ? i.since : touchTs(i))}`
+        ? `${esc(r.p.name)} · ${r.current ? action : esc(isStopped(i) ? (waitText(i.st) || "Waiting on you") : actionText(i))} · ${age(isStopped(i) ? i.since : touchTs(i))}`
         : `${esc(r.p.name)} · Resume · ended ${esc(swPromptDate(r.st.last_event_at))}`;
       return `<button class="swrow ${on}" data-sw="${n}">${agentTag(agent)}<span class="swt">${content}</span><span class="sws">${info}</span></button>`;
     }

@@ -241,6 +241,34 @@ def main():
             print("Current project state (STATE.md):\n" + open(st, encoding="utf-8").read()[:6000])
 
 
+def describe(detail, past):
+    """A short, agent-neutral phrase for a tool call: "Edited main.js", "Running npm test". Built only from
+    fields the hook already logs (commands are redacted before they get here); never tool output."""
+    op, path, cmd, url, query, tool = (detail.get(k) for k in ("op", "path", "command", "url", "query", "tool"))
+    base = os.path.basename(path.rstrip("/")) if isinstance(path, str) and path else None
+    if op == "edit" and base: return ("Edited " if past else "Editing ") + base
+    if op == "read" and base: return ("Read " if past else "Reading ") + base
+    if isinstance(cmd, str) and cmd.strip():
+        # Program plus its first plain argument: "npm test", "git commit", "curl x.io". Flags, quoted text,
+        # variables and env assignments are skipped, so header values and secrets never reach the label.
+        seg = re.sub(r"\"[^\"]*\"?|'[^']*'?", " ", cmd.strip().split("\n")[0].split("&&")[-1])   # first line only (heredocs), quoted text dropped
+        toks = [t for t in seg.split() if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", t)]
+        if not toks: return None
+        plain = [t for t in toks[1:] if not t.startswith("-") and not re.search(r"[\"'$`=<>|;(){}]", t)]
+        arg = plain[0] if plain else ""
+        if re.match(r"^[a-z]+://", arg): arg = re.sub(r"^[a-z]+://", "", arg).split("/")[0]
+        return ("Ran " if past else "Running ") + (os.path.basename(toks[0]) + (" " + arg if arg else ""))[:40]
+    if isinstance(url, str) and url:
+        host = re.sub(r"^[a-z]+://", "", url).split("/")[0][:40]
+        return ("Fetched " if past else "Fetching ") + host
+    if isinstance(query, str) and query.strip(): return ("Searched " if past else "Searching ") + query.strip()[:30]
+    if base: return ("Used " if past else "Using ") + base
+    if isinstance(tool, str) and tool:
+        t = tool.split("__")[-1] if tool.startswith("mcp__") else tool
+        return ("Used " if past else "Using ") + t.replace("_", " ")[:30]
+    return None
+
+
 def update_status(driver, event):
     sid, state, detail = event["session_id"], event["state"], event["detail"]
     now, name, native, ctype = (event[k] for k in ("ts", "agent", "event", "type"))
@@ -274,6 +302,20 @@ def update_status(driver, event):
         "agent": name,
         "wait": waiting_on(s, detail, prev, event["cwd"] if present(event["cwd"]) else prev.get("cwd")),
     }
+    # What the session is doing now and did last, for the rail (D-046). A new prompt starts a new turn; a turn
+    # that ends without any tool call is a reply.
+    doing, last = prev.get("doing"), prev.get("last_action")
+    if ctype == "prompt": doing, last = None, None
+    elif ctype == "tool:pre": doing = describe(detail, False) or doing
+    elif ctype in ("tool:post", "tool:failed"):
+        d = describe(detail, True)
+        if d: last = ("Failed: " + d) if ctype == "tool:failed" else d
+        doing = None
+    elif ctype in ("turn_end", "interrupt", "session_end"):
+        doing = None
+        if ctype == "turn_end" and not last: last = "Replied"
+        if ctype == "interrupt": last = "Interrupted"
+    status["doing"], status["last_action"] = doing, last
     # One temporary file per process: agents such as Grok fire two hooks at the same instant, and a shared
     # name let their writes interleave into a corrupt file before the rename.
     tmp = "%s.%d.tmp" % (path, os.getpid())
