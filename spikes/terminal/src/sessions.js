@@ -44,6 +44,18 @@ export function reconcile(panes, statuses, caps, projectOf) {
   return changes;
 }
 
+// ⌘↑/⌘↓: the next open row in the rail's displayed order, wrapping. Ended and dead rows are skipped.
+// With no selection, down starts at the top and up at the bottom.
+export function stepSession(rows, key, dir) {
+  const n = rows.length, at = rows.findIndex(r => r.key === key);
+  const from = at < 0 ? (dir > 0 ? -1 : n) : at;
+  for (let k = 1; k <= n; k++) {
+    const r = rows[(((from + dir * k) % n) + n) % n];
+    if (r.who !== "ended" && r.who !== "dead") return r.key;
+  }
+  return null;
+}
+
 export function snapshot(panes, statuses, titleOf) {
   const bySid = new Map(statuses.map(st => [st.session_id, st]));
   const list = [];

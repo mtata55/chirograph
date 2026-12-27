@@ -1,5 +1,5 @@
 import { sessionKey, nextTransition, stopped, H72, HOT_SECS, STOP_HOT, START_MS, millis, secs, ago, age, setHTML, refreshAges } from "./refresh.js";
-import { sessionMatch, agentOf, folders, locate, reconcile, restoreAction, sessionWho, snapshot } from "./sessions.js";
+import { sessionMatch, agentOf, folders, locate, reconcile, restoreAction, sessionWho, snapshot, stepSession } from "./sessions.js";
 // Chirograph spike shell, laid out per the design board (Tabs.dc.html):
 // top tabs = "Your move" + one tab per project; inside a project, a rail of its sessions,
 // the selected session's real terminal in the centre. No persistence, no workstream model (Phase 1).
@@ -247,6 +247,7 @@ async function newSession(projectName, { resume = null, cwd = null, label = null
 
   term.attachCustomKeyEventHandler((e) => {
     if (e.metaKey && (/^[0-9]$/.test(e.key) || e.key === "t")) return false;   // app shortcuts
+    if (isSessionStep(e)) return false;                                          // ⌘↑ / ⌘↓ switch sessions
     if (e.ctrlKey && e.code === "Backquote") return false;                      // ⌃` toggles the side terminal
     if (e.ctrlKey && e.key === "Tab") return false;                               // ⌃Tab / ⌃⇧Tab switch project tabs
     const isEnter = e.key === "Enter" || e.code === "Enter" || e.code === "NumpadEnter";
@@ -371,6 +372,20 @@ async function setArchived(name, archived) {
 // ---------- health & stopped (design board: Tab health / Tabs grouped by state) ----------
 let menuMode = null;   // null | "brand" (the Chirograph menu)
 let stripOrder = ["home"];   // tab names in the order the strip shows them (set by render)
+// ⌘↑ / ⌘↓: previous / next session in this project, in the rail's order. Text fields keep the Mac meaning
+// (start / end of text); a terminal's hidden textarea isn't one of those.
+let railOrder = [];
+const isSessionStep = (e) => e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown");
+const inTextField = (el) => !!el?.closest?.("input, textarea, select, [contenteditable='true']") && !el.classList.contains("xterm-helper-textarea");
+function cycleSession(dir) {
+  const key = stepSession(railOrder, selMap[tab], dir);
+  if (!key) return;
+  selMap[tab] = key; menuMode = null; render();
+  $("rail").querySelector(".ritem.on")?.scrollIntoView({ block: "nearest" });
+  const p = [...panes.values()].find((x) => "pane:" + x.key === key);
+  if (p) p.term.focus();
+  else document.activeElement?.blur?.();   // a session outside the app has no terminal: don't keep typing into the last one
+}
 function cycleTab(dir) {
   const order = stripOrder.length ? stripOrder : ["home"];
   const i = order.indexOf(tab);
@@ -1002,6 +1017,7 @@ function render() {
   const gone = (i) => i.who === "ended" || i.who === "dead";
   const needs = its.filter(isStopped).sort((a, b) => secs(b.since) - secs(a.since));
   const quiet = its.filter((i) => !isStopped(i)).sort((a, b) => (gone(a) - gone(b)) || (secs(touchTs(a)) - secs(touchTs(b))));
+  railOrder = [...needs, ...quiet];   // what ⌘↑ / ⌘↓ step through
   const railRow = (i) => `<button class="ritem ${sel && sel.key === i.key ? "on" : ""} ${isUnseen(i) ? "new" : ""} ${isStopped(i) ? "needs" : ""}" data-item="${esc(i.key)}" title="${esc(i.st?.last_prompt || i.title)}">
         <span class="dot ${i.who === "agent" || i.who === "starting" ? "live" : ""} ${isUnseen(i) ? "unseen" : ""}" style="background:${COL[i.who]}" ${isUnseen(i) ? 'title="Finished, not seen yet"' : ""}></span>
         <span class="nm"><span class="tl">${agentTag(agentOf(i.st || i.pane))}<span class="t">${esc(i.title)}</span></span><span class="s ${isStopped(i) ? "ask" : ""}" title="${esc(waitTip(i.st))}">${i.waiting ? "Waiting for your first prompt" : isStopped(i) ? esc(askText(i.st)) : LBL[i.who]}${i.pane ? "" : " · outside app"}${disagree(i.st) ? " · ⚠" : ""}</span></span>
@@ -1216,6 +1232,10 @@ window.addEventListener("keydown", (e) => {
   if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === "Tab") { cycleTab(e.shiftKey ? -1 : 1); e.preventDefault(); return; }   // ⌃Tab / ⌃⇧Tab
   if (e.ctrlKey && !e.metaKey && e.code === "Backquote") { toggleTerminal(); e.preventDefault(); return; }
   if (!e.metaKey) return;
+  if (isSessionStep(e)) {
+    if (sw.el?.style.display === "flex" || inTextField(e.target) || !projects.some((p) => p.name === tab)) return;
+    cycleSession(e.key === "ArrowDown" ? 1 : -1); e.preventDefault(); e.stopPropagation(); return;
+  }
   if (e.code === "KeyT" && e.shiftKey && !e.altKey) { undoClose(); e.preventDefault(); e.stopPropagation(); return; }
   if (e.key === "k" && !e.shiftKey && !e.altKey) { if (sw.el?.style.display === "flex" && sw.mode === "go") swClose(); else swOpen("go"); e.preventDefault(); e.stopPropagation(); return; }
   if (e.key === "p" && !e.shiftKey && !e.altKey) { if (sw.el?.style.display === "flex" && sw.mode === "files") swClose(); else swOpen("files"); e.preventDefault(); e.stopPropagation(); return; }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sessionMatch, locate, reconcile, restoreAction, snapshot, sessionWho } from "./sessions.js";
+import { sessionMatch, locate, reconcile, restoreAction, snapshot, sessionWho, stepSession } from "./sessions.js";
 
 const project = { name: "p", path: "/a", also: ["/other/repo"] };
 const caps = name => name === "claude" ? ["pid"] : ["prompt"];
@@ -56,4 +56,16 @@ test("session search combines excerpts within a session and prefers one complete
   assert.deepEqual(sessionMatch(words, "Travel", prompts), [prompts[1]]);
   assert.deepEqual(sessionMatch(words, "Travel budget"), []);
   assert.deepEqual(sessionMatch([], "Planning", prompts), []);
+});
+
+test("⌘↑/⌘↓ follow the rail, wrap, and skip ended and dead sessions", () => {
+  const rows = [["a","me"],["b","ended"],["c","agent"],["d","dead"]].map(([key, who]) => ({ key, who }));
+  assert.equal(stepSession(rows, "a", 1), "c");
+  assert.equal(stepSession(rows, "c", 1), "a");
+  assert.equal(stepSession(rows, "a", -1), "c");
+  assert.equal(stepSession(rows, null, 1), "a");
+  assert.equal(stepSession(rows, null, -1), "c");
+  assert.equal(stepSession(rows, "b", 1), "c");
+  assert.equal(stepSession([], null, 1), null);
+  assert.equal(stepSession([rows[1]], null, 1), null);
 });
