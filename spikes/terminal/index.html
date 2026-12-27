@@ -153,7 +153,7 @@
     .ritem .s { font-size:11px; color:var(--faint); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .ritem .age { font:11px var(--mono); }
     .dot { width:8px; height:8px; border-radius:50%; flex:0 0 8px; }
-    .dot.unseen { box-shadow:0 0 0 2px #fff, 0 0 0 3.5px #1D63D8; }
+
     .ritem.new .t { font-weight:600; }
     .newmark { width:7px; height:7px; border-radius:50%; background:#1D63D8; margin-left:6px; flex:none; display:inline-block; }
     @keyframes blink { 50% { opacity:.25 } } .live { animation: blink 1.6s ease-in-out infinite; }
@@ -321,7 +321,14 @@
     .ritem .t { font-weight:500; }
     .ritem .s { color:var(--mute); }
     .dot { width:7px; height:7px; flex-basis:7px; }
-    .dot.unseen { box-shadow:0 0 0 2px var(--rail), 0 0 0 3.5px var(--blue); }
+    .dot.none { visibility:hidden; }
+    .dot.needs { background:#FF9F0A; } .dot.needs.hot { background:#FF3B30; }
+    .dot.work { background:transparent; box-shadow:inset 0 0 0 1.8px var(--blue); animation:blink 1.6s ease-in-out infinite; }
+    .dot.unseen { background:var(--blue); }
+    .dot.gone { background:#8E8E93; }
+    @media (prefers-reduced-motion: reduce) { .dot.work { animation:none; } }
+    /* Agent icons in one colour: colour in the rail means attention, so no brand colour competes with it */
+    .agicon svg, .agicon svg [fill]:not([fill="none"]) { fill:currentColor; }
     .seg { background:#E3E3E8; border-radius:8px; padding:2px; }
     .seg button { min-height:26px; border-radius:6px; font-size:13px; }
     .seg button.on { background:#FFFFFF; font-weight:500; box-shadow:0 1px 2px rgba(0,0,0,.12); }
@@ -443,7 +450,7 @@
     .movepill .mdot { width:7px; height:7px; border-radius:50%; flex:none; }
     .movepill.wait { background:#FFF1DB; color:#B25000; } .movepill.wait .mdot { background:#FF9F0A; }
     .movepill.hot { background:#FFE5E5; color:#C4001A; } .movepill.hot .mdot { background:#FF3B30; }
-    .movepill.clear { background:#E8E8ED; color:var(--mute); font-weight:500; } .movepill.clear .mdot { background:#34C759; }
+    .movepill.clear { background:#E8E8ED; color:var(--mute); font-weight:500; } .movepill.clear .mdot { background:#AEAEB2; }
     .movepill:hover { filter:brightness(.97); }
     .movepill.on { box-shadow:0 0 0 2px var(--strip), 0 0 0 3.5px var(--blue); }
     #archmenu .mi { gap:16px; }

@@ -926,7 +926,7 @@ function render() {
   const firstStop = states.reduce((m, x) => Math.min(m, x.stopSince), Infinity);
   const projTab = (x, extraCls) => {
     const on = tab === x.p.name;
-    const btn = `<button class="ptab ${on ? "on" : ""} ${extraCls || ""}" data-tab="${esc(x.p.name)}" data-tip="${esc(keyOf(x.p.name))}"><span>${esc(x.p.name)}</span>${x.its.some(isUnseen) ? `<span class="newmark" title="${x.its.filter(isUnseen).length} finished, not seen yet"></span>` : ""}${stopMark(x)}${workMark(x)}${x.active ? (x.ageing.length ? healthMark(x) : "") : healthMark(x)}</button>`;
+    const btn = `<button class="ptab ${on ? "on" : ""} ${extraCls || ""}" data-tab="${esc(x.p.name)}" data-tip="${esc(keyOf(x.p.name))}"><span>${esc(x.p.name)}</span>${stopMark(x)}${workMark(x)}${x.active ? (x.ageing.length ? healthMark(x) : "") : healthMark(x)}</button>`;
     return `<span class="ptabwrap ${on ? "on" : ""}">${btn}<button class="tabx" data-archive="${esc(x.p.name)}" title="Archive this tab. Its items stay in Your move. ⌘⇧T reopens it." aria-label="Archive ${esc(x.p.name)}">×</button></span>`;
   };
   // Your move is a status item on the right, like a menu-bar extra: how many sessions are stopped on you.
@@ -1024,8 +1024,12 @@ function render() {
   const needs = its.filter(isStopped).sort((a, b) => secs(b.since) - secs(a.since));
   const quiet = its.filter((i) => !isStopped(i)).sort((a, b) => (gone(a) - gone(b)) || (secs(touchTs(a)) - secs(touchTs(b))));
   railOrder = [...needs, ...quiet];   // what ⌘↑ / ⌘↓ step through
+  // Principle 1 in the rail: colour only for what needs you (amber, red past STOP_HOT). Working is a hollow ring and
+  // unread a solid blue dot, so they differ by shape, not only by motion. A finished turn you've seen gets no dot.
+  const dotKind = (i) => isStopped(i) ? (secs(i.since) > STOP_HOT ? "needs hot" : "needs")
+    : (i.who === "agent" || i.who === "starting") ? "work" : isUnseen(i) ? "unseen" : gone(i) ? "gone" : "none";
   const railRow = (i) => `<button class="ritem ${sel && sel.key === i.key ? "on" : ""} ${isUnseen(i) ? "new" : ""} ${isStopped(i) ? "needs" : ""}" data-item="${esc(i.key)}" title="${esc(i.st?.last_prompt || i.title)}">
-        <span class="dot ${i.who === "agent" || i.who === "starting" ? "live" : ""} ${isUnseen(i) ? "unseen" : ""}" style="background:${COL[i.who]}" ${isUnseen(i) ? 'title="Finished, not seen yet"' : ""}></span>
+        <span class="dot ${dotKind(i)}" title="${{ "needs": "Stopped on you", "needs hot": "Stopped on you", work: "Agent working", unseen: "Finished, not seen yet", gone: LBL[i.who], none: "" }[dotKind(i)]}"></span>
         <span class="nm"><span class="tl">${agentTag(agentOf(i.st || i.pane))}<span class="t">${esc(i.title)}</span></span><span class="s ${isStopped(i) ? "ask" : ""}" title="${esc(waitTip(i.st))}">${i.waiting ? "Waiting for your first prompt" : isStopped(i) ? esc(askText(i.st)) : LBL[i.who]}${i.pane ? "" : " · outside app"}${disagree(i.st) ? " · ⚠" : ""}</span></span>
         <span class="age" style="color:${isStopped(i) ? (secs(i.since) > STOP_HOT ? "var(--st-red)" : "var(--st-amber)") : ({ g: "var(--st-green)", a: "var(--st-amber)", r: "var(--st-red)" })[health(i)] || "var(--mute)"}" title="${isStopped(i) ? "Stopped on you" : "Last touched by you"}">${age(isStopped(i) ? i.since : touchTs(i))}</span>
       </button>`;
