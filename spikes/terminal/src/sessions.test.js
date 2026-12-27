@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { locate, reconcile, restoreAction, snapshot, sessionWho } from "./sessions.js";
+import { sessionMatch, locate, reconcile, restoreAction, snapshot, sessionWho } from "./sessions.js";
 
 const project = { name: "p", path: "/a", also: ["/other/repo"] };
 const caps = name => name === "claude" ? ["pid"] : ["prompt"];
@@ -44,4 +44,15 @@ test("restore never launches a duplicate for ambiguous tmux metadata or an obsol
   assert.equal(restoreAction(saved, [saved], [open, {...open,tmux:"cg-2"}], [], caps), "defer");
   assert.equal(restoreAction(saved, [saved,{...saved,session_id:"two"}], [open], [], caps), "defer");
   assert.equal(restoreAction({...saved,agent:"claude",session_id:"old"}, [], [{...pane,sid:"new"}], [ended,current], caps), "skip");
+});
+
+test("session search combines excerpts within a session and prefers one complete excerpt", () => {
+  const words = ["budget", "travel"];
+  const prompts = ["Travel dates", "Annual budget"];
+  assert.equal(sessionMatch(words, "Planning", prompts), "Travel dates … Annual budget");
+  assert.equal(sessionMatch(words, "Planning", [...prompts, "Travel budget"]), "Travel budget");
+  assert.equal(sessionMatch(words, "Planning", prompts.slice(0, 1)), null);
+  assert.equal(sessionMatch(words, "Travel", prompts), "Annual budget");
+  assert.equal(sessionMatch(words, "Travel budget"), "");
+  assert.equal(sessionMatch([], "Planning", prompts), "");
 });

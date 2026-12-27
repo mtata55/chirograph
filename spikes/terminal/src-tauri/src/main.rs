@@ -814,6 +814,16 @@ fn set_archived(name: String, archived: bool) -> Result<(), String> {
     }).map(|_| ())
 }
 
+/// Load only hook prompt excerpts from configured roots when opening the session picker.
+#[tauri::command]
+async fn prompt_history() -> Result<std::collections::HashMap<String, Vec<String>>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let config = projects()?;
+        let list = config.as_array().ok_or("projects.json is not a list")?;
+        events::prompts(&list.iter().flat_map(roots).collect::<Vec<_>>())
+    }).await.map_err(|e| e.to_string())?
+}
+
 /// All hook status files, each annotated with `alive` (pid liveness; null if no pid recorded).
 #[tauri::command]
 fn sessions() -> Vec<serde_json::Value> {
@@ -1069,7 +1079,7 @@ fn main() {
             if let Some(choice) = event.id().as_ref().strip_prefix("appearance:") { let _ = app.emit("appearance", choice.to_string()); }
             if let Some(n) = event.id().as_ref().strip_prefix("find:").and_then(|n| n.parse::<isize>().ok()) { text_finder(app, n); }
         })
-        .invoke_handler(tauri::generate_handler![default_cwd, projects, add_project, set_appearance, fs_stat, fs_walk, set_project_meta, tmux_titles, sessions, drivers, tmux_sessions, tmux_set_meta, fs_list, fs_read, fs_mtime, touched_files, overview, open_in_editor, read_json, take_requests, list_dir, set_archived, end_external, open_external, load_open, save_open, pty_spawn, pty_list, pty_attach, pty_forget, pty_write, pty_resize, pty_kill])
+        .invoke_handler(tauri::generate_handler![default_cwd, projects, add_project, set_appearance, fs_stat, fs_walk, set_project_meta, tmux_titles, sessions, prompt_history, drivers, tmux_sessions, tmux_set_meta, fs_list, fs_read, fs_mtime, touched_files, overview, open_in_editor, read_json, take_requests, list_dir, set_archived, end_external, open_external, load_open, save_open, pty_spawn, pty_list, pty_attach, pty_forget, pty_write, pty_resize, pty_kill])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

@@ -1,5 +1,5 @@
 import { sessionKey, nextTransition, stopped, H72, HOT_SECS, STOP_HOT, START_MS, millis, secs, ago, age, setHTML, refreshAges } from "./refresh.js";
-import { agentOf, folders, locate, reconcile, restoreAction, sessionWho, snapshot } from "./sessions.js";
+import { sessionMatch, agentOf, folders, locate, reconcile, restoreAction, sessionWho, snapshot } from "./sessions.js";
 // Chirograph spike shell, laid out per the design board (Tabs.dc.html):
 // top tabs = "Your move" + one tab per project; inside a project, a rail of its sessions,
 // the selected session's real terminal in the centre. No persistence, no workstream model (Phase 1).
@@ -1297,10 +1297,10 @@ window.addEventListener("keydown", (e) => {   // ⌃⌘S: Show/Hide Sidebar, the
 }, true);
 
 // ---------- ⌘K: filter or create (Rex's session picker) ----------
-// One list of live sessions and project tabs. Order is facts only: stopped on you (longest first), then the
+// Live sessions and projects, plus history for nonempty searches. Order is facts only: stopped on you (longest first), then the
 // agent moving, then by when you last touched it; projects follow. Typing filters by words; Enter jumps.
 // With no match, Enter starts a new session in the current project, named what you typed.
-const sw = { el: null, input: null, list: null, rows: [], idx: 0, mode: "go" };
+const sw = { el: null, input: null, list: null, rows: [], idx: 0, mode: "go", history: new Map(), request: null, warning: "" };
 // ⌘P: open a file from the current project as a tab in the side panel. Open tabs, then files agents touched
 // lately, rank first; typing matches the letters in order, file names beating folders.
 const fileIndex = {};   // project -> { at, files: [{ root, rel }], loading }
@@ -1340,37 +1340,72 @@ function swRows(q) {
   if (sw.mode === "files") return fileRows(q);
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const hit = (txt) => words.every((w) => txt.toLowerCase().includes(w));
-  const sess = [];
+  const sess = [], past = [], live = new Set();
   for (const p of projects) for (const i of items(p)) {
     if (i.who === "ended" || i.who === "dead" || i.who === "terminal") continue;
-    sess.push({ kind: "session", p, i, text: `${i.title} ${p.name} ${agentOf(i.st || i.pane)}` });
+    const sid = i.st?.session_id || i.pane?.sid;
+    if (sid) live.add(sid);
+    const excerpt = sessionMatch(words, `${i.title} ${p.name} ${agentOf(i.st || i.pane)}`, sw.history.get(sid));
+    if (excerpt !== null) sess.push({ kind: "session", p, i, excerpt });
+  }
+  if (words.length) for (const st of statuses) {
+    const sid = st.session_id, agent = agentOf(st), p = projectOf(st.cwd);
+    if (!p || live.has(sid) || !caps(agent).includes("resume")) continue;
+    if (!["ended", "dead"].includes(sessionWho(st, null, caps(agent).includes("pid")))) continue;
+    const excerpt = sessionMatch(words, `${titleOf(st)} ${p.name} ${agent}`, sw.history.get(sid));
+    if (excerpt !== null) past.push({ kind: "resume", p, st, excerpt });
   }
   const rank = (r) => isStopped(r.i) ? [0, -secs(r.i.since)] : r.i.who === "agent" || r.i.who === "starting" ? [1, 0] : [2, secs(touchTs(r.i))];
   sess.sort((a, b) => { const x = rank(a), y = rank(b); return x[0] - y[0] || x[1] - y[1]; });
   const projs = projects.map((p) => ({ kind: "project", p, text: `${p.name} ${p.goal || ""} ${p.area || ""}` }));
-  const rows = [...sess, ...projs].filter((r) => hit(r.text)).slice(0, 40);
+  past.sort((a, b) => (b.st.last_event_at || "").localeCompare(a.st.last_event_at || ""));
+  const rows = [...sess, ...projs.filter(r => hit(r.text)), ...past].slice(0, 40);
   const here = projects.find((p) => p.name === tab) || projects.find((p) => p.name === selItemProject());
-  if (q.trim() && here) rows.push({ kind: "create", p: here, label: q.trim() });
+  if (q.trim() && here && !sw.request) rows.push({ kind: "create", p: here, label: q.trim() });
   return rows;
 }
 function selItemProject() { return tab && tab !== "home" && tab !== "overview" ? tab : null; }
 function swRender() {
   sw.rows = swRows(sw.input.value); sw.idx = Math.min(sw.idx, Math.max(0, sw.rows.length - 1));
-  setHTML(sw.list, sw.rows.map((r, n) => {
+  const notice = sw.mode === "go" && sw.input.value.trim() && (sw.request ? "Searching prompt history…" : sw.warning);
+  const buttons = sw.rows.map((r, n) => {
     const on = n === sw.idx ? "on" : "";
     if (r.kind === "file") { const slash = r.rel.lastIndexOf("/"), other = r.root !== r.project.path ? (projectOf(r.root)?.name || r.root.split("/").pop()) + " · " : "";
       return `<button class="swrow ${on}" data-sw="${n}"><span class="swp">${r.open ? "●" : r.touched ? "◦" : ""}</span><span class="swt">${esc(r.rel.slice(slash + 1))}</span><span class="sws">${esc(other + (slash > 0 ? r.rel.slice(0, slash) : ""))}${r.open ? " · open" : r.touched ? " · touched by an agent" : ""}</span></button>`; }
-    if (r.kind === "session") return `<button class="swrow ${on}" data-sw="${n}">${agentTag(agentOf(r.i.st || r.i.pane))}<span class="swt">${esc(r.i.title)}</span><span class="sws">${esc(r.p.name)} · ${waitText(r.i.st) ? esc(waitText(r.i.st)) : LBL[r.i.who]} · ${age(isStopped(r.i) ? r.i.since : touchTs(r.i))}</span></button>`;
+    if (r.kind === "session" || r.kind === "resume") {
+      const i = r.i, title = i ? i.title : titleOf(r.st);
+      const info = i ? `${esc(waitText(i.st) || LBL[i.who])} · ${age(isStopped(i) ? i.since : touchTs(i))}`
+        : `Resume · ${esc((r.st.last_event_at || "").slice(0, 10))}`;
+      const preview = r.excerpt ? `<small class="swexcerpt">${esc(r.excerpt)}</small>` : "";
+      return `<button class="swrow ${on}" data-sw="${n}">${agentTag(agentOf(r.st || i.st || i.pane))}<span class="swt">${esc(title)}${preview}</span><span class="sws">${esc(r.p.name)} · ${info}</span></button>`;
+    }
     if (r.kind === "project") return `<button class="swrow ${on}" data-sw="${n}"><span class="swp">▦</span><span class="swt">${esc(r.p.name)}</span><span class="sws">${r.p.archived ? "archived · " : ""}project</span></button>`;
     return `<button class="swrow ${on}" data-sw="${n}"><span class="swp">+</span><span class="swt">New ${esc(defaultAgent(r.p.name))} session “${esc(r.label)}”</span><span class="sws">in ${esc(r.p.name)}</span></button>`;
-  }).join("") || `<div class="swempty">${sw.mode === "files" ? (projects.some((p) => p.name === tab) ? (fileIndex[tab]?.loading ? "Listing files…" : "No file matches.") : "Open a project tab first: ⌘P searches that project's files.") : "Nothing matches. Open a project tab first to create a session here."}</div>`);
+  }).join("");
+  const banner = notice ? `<div class="swempty">${notice}</div>` : "";
+  setHTML(sw.list, banner + buttons || `<div class="swempty">${sw.mode === "files" ? (projects.some((p) => p.name === tab) ? (fileIndex[tab]?.loading ? "Listing files…" : "No file matches.") : "Open a project tab first: ⌘P searches that project's files.") : "Nothing matches. Open a project tab first to create a session here."}</div>`);
   sw.list.querySelector(".swrow.on")?.scrollIntoView({ block: "nearest" });
 }
 function swOpen(mode = "go") {
   sw.mode = mode;
+  sw.history.clear();
+  sw.warning = "";
+  sw.request = null;
+  if (mode === "go") {
+    const request = sw.request = invoke("prompt_history");
+    request.then(history => {
+      if (sw.request === request) sw.history = new Map(Object.entries(history));
+    }, () => {
+      if (sw.request === request) sw.warning = "Prompt history unavailable. Searching titles and projects only.";
+    }).finally(() => {
+      if (sw.request !== request) return;
+      sw.request = null;
+      if (sw.input.value.trim()) swRender();
+    });
+  }
   if (!sw.el) {
     sw.el = document.createElement("div"); sw.el.id = "switcher";
-    sw.el.innerHTML = `<div class="swbox"><input class="swin" placeholder="Filter or create…" spellcheck="false" autocomplete="off"><div class="swlist"></div></div>`;
+    sw.el.innerHTML = `<div class="swbox"><input class="swin" placeholder="Search sessions, prompts and projects, or create…" spellcheck="false" autocomplete="off"><div class="swlist"></div></div>`;
     document.body.appendChild(sw.el);
     sw.input = sw.el.querySelector(".swin"); sw.list = sw.el.querySelector(".swlist");
     sw.input.addEventListener("input", () => { sw.idx = 0; swRender(); });
@@ -1384,13 +1419,26 @@ function swOpen(mode = "go") {
       e.stopPropagation();
     });
   }
-  sw.input.placeholder = mode === "files" ? `Open a file in ${projects.some((p) => p.name === tab) ? tab : "this project"}…` : "Filter or create…";
+  sw.input.placeholder = mode === "files" ? `Open a file in ${projects.some((p) => p.name === tab) ? tab : "this project"}…` : "Search sessions, prompts and projects, or create…";
   sw.input.value = ""; sw.idx = 0; sw.el.style.display = "flex"; swRender(); sw.input.focus();
 }
-function swClose() { if (sw.el) sw.el.style.display = "none"; selectedItem(tab)?.pane?.term.focus(); }
-function swPick() {
+function swClose() {
+  if (!sw.el) return;
+  sw.request = null;
+  sw.history.clear();
+  sw.rows = [];
+  sw.el.style.display = "none";
+  setHTML(sw.list, "");
+  selectedItem(tab)?.pane?.term.focus();
+}
+async function swPick() {
   const r = sw.rows[sw.idx]; if (!r) return;
   swClose();
+  if (r.kind === "resume") {
+    if (r.p.archived) await setArchived(r.p.name, false);
+    const st = r.st;
+    return newSession(r.p.name, { resume: st.session_id, cwd: st.cwd, label: titleOf(st), agent: agentOf(st) });
+  }
   if (r.kind === "file") { openFile(r.project, r.rel, r.root); return; }
   if (r.kind === "session") { if (r.p.archived) setArchived(r.p.name, false); tab = r.p.name; selMap[r.p.name] = r.i.key; render(); selectedItem(tab)?.pane?.term.focus(); }
   else if (r.kind === "project") { if (r.p.archived) setArchived(r.p.name, false); else { tab = r.p.name; render(); } }

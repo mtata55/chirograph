@@ -1,4 +1,4 @@
-// Both the Overview and the file rail consume the same append-only hook log.
+// The Overview, session picker and file rail consume the same append-only hook log.
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -19,6 +19,7 @@ pub struct Touched {
 struct Index {
     identity: (u64, u64),
     offset: u64,
+    prompts: Vec<(PathBuf, String, String)>, // cwd, session id, hook excerpt in log order
     files: HashMap<PathBuf, Touched>,
     sessions: HashMap<(String, String), String>,
 }
@@ -65,6 +66,17 @@ impl Index {
         let ts = event["ts"].as_str().unwrap_or_default();
         let cwd = event["cwd"].as_str().unwrap_or_default();
         if let Some(sid) = event["session_id"].as_str() {
+            if event["type"] == "prompt"
+                || (event["type"].is_null() && event["event"] == "UserPromptSubmit")
+            {
+                if let Some(text) = event["detail"]["prompt"]
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                {
+                    self.prompts
+                        .push((cwd.into(), sid.into(), text.chars().take(120).collect()));
+                }
+            }
             let last = self.sessions.entry((cwd.into(), sid.into())).or_default();
             if ts > last.as_str() {
                 *last = ts.into();
@@ -103,6 +115,16 @@ impl Index {
         }
     }
 
+    fn excerpts(&self, roots: &[&str]) -> HashMap<String, Vec<String>> {
+        let mut out = HashMap::<String, Vec<String>>::new();
+        for (cwd, sid, text) in self.prompts.iter().rev() {
+            if roots.iter().any(|root| cwd.starts_with(root)) {
+                out.entry(sid.clone()).or_default().push(text.clone());
+            }
+        }
+        out
+    }
+
     fn touched(&self, root: &Path, base: &Path) -> Vec<Touched> {
         let mut rows = Vec::new();
         for (path, t) in &self.files {
@@ -139,6 +161,10 @@ pub fn touched(root: &Path, base: &Path) -> Result<Vec<Touched>, String> {
     query(|index| index.touched(root, base))
 }
 
+pub fn prompts(roots: &[&str]) -> Result<HashMap<String, Vec<String>>, String> {
+    query(|index| index.excerpts(roots))
+}
+
 pub fn counts(roots: &[(&str, &str)], since: &str) -> Result<HashMap<String, u32>, String> {
     query(|index| {
         let mut seen: HashMap<&str, HashSet<&str>> = HashMap::new();
@@ -164,6 +190,24 @@ pub fn counts(roots: &[(&str, &str)], since: &str) -> Result<HashMap<String, u32
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn prompt_history_is_scoped_newest_first_and_excludes_tool_input() {
+        let mut index = Index::default();
+        for (cwd, kind, text) in [
+            ("/a", "prompt", "first"),
+            ("/a/sub", "prompt", "second"),
+            ("/abc", "prompt", "outside"),
+            ("/a", "tool:post", "ignored"),
+        ] {
+            index.record(serde_json::json!({"session_id":"one","cwd":cwd,"type":kind,"detail":{"prompt":text}}));
+        }
+        index.record(serde_json::json!({"session_id":"two","cwd":"/other","event":"UserPromptSubmit","detail":{"prompt":"x".repeat(140)}}));
+        let hits = index.excerpts(&["/a", "/other"]);
+        assert_eq!(hits["one"], ["second", "first"]);
+        assert_eq!(hits["two"][0].len(), 120);
+        assert!(index.excerpts(&[]).is_empty());
+    }
 
     #[test]
     fn only_completed_operations_count() {

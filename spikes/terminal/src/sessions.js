@@ -70,3 +70,22 @@ export function restoreAction(saved, list, panes, statuses, caps) {
   const missing = list.filter(x => same(x) && !panes.some(p => p.sid === x.session_id));
   return unbound.length === 1 && missing.length === 1 ? unbound[0] : "defer";
 }
+
+// One hit per session. Words can span prompts, but never sessions. Prefer a
+// single matching excerpt over several fragments from the same conversation.
+export function sessionMatch(words, metadata, excerpts = []) {
+  const title = metadata.toLowerCase();
+  const missing = words.filter(w => !title.includes(w));
+  if (!missing.length) return "";
+  const remaining = new Set(missing), parts = [];
+  for (const excerpt of excerpts) {
+    const text = excerpt.toLowerCase();
+    if (missing.every(w => text.includes(w))) return excerpt;
+    const found = [...remaining].filter(w => text.includes(w));
+    if (found.length) {
+      parts.push(excerpt);
+      for (const w of found) remaining.delete(w);
+    }
+  }
+  return remaining.size ? null : parts.join(" … ");
+}
