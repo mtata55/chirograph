@@ -517,6 +517,26 @@ const richKind = (rel) => RICH[(rel.split(".").pop() || "").toLowerCase()] || nu
 const b64url = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const fileUrl = (root, rel, v) => `chirofile://localhost/${b64url(root)}/${rel.split("/").map(encodeURIComponent).join("/")}?v=${v || 0}`;
 const htmlScripts = new Set();   // HTML files you've allowed to run scripts, this window only
+// HTML zoom. A page laid out at a fixed width (a 1600-wide SVG, a body of 1200px) is wider than the panel, and
+// the sandboxed frame can't be measured from outside, so the width is read from the file's own text.
+const htmlZoom = new Map();      // file key -> "fit" | a scale such as 0.75
+function declaredWidth(text) {
+  let w = 0;
+  for (const m of (text || "").slice(0, 20000).matchAll(/(?:\bwidth\s*=\s*["']?|(?:min-)?width\s*:\s*)(\d{3,4})(?:px|["'\s>;])/gi)) {
+    if (/max-$/i.test((text || "").slice(Math.max(0, m.index - 4), m.index))) continue;   // a max-width page reflows; it isn't fixed
+    const n = Number(m[1]); if (n >= 480 && n <= 4000) w = Math.max(w, n);
+  }
+  return w;
+}
+let htmlPage = { key: null, width: 0 };   // the HTML file showing and its declared width
+function applyHtmlZoom() {
+  const fr = document.querySelector("#vbody iframe.vhtml"); if (!fr) return;
+  const box = $("vbody").clientWidth, mode = htmlZoom.get(htmlPage.key) ?? "fit";
+  const scale = mode === "fit" ? (htmlPage.width > box ? box / htmlPage.width : 1) : mode;
+  Object.assign(fr.style, { width: 100 / scale + "%", height: 100 / scale + "%", transform: `scale(${scale})`, transformOrigin: "0 0" });
+  const lab = document.querySelector("[data-hz-label]"); if (lab) lab.textContent = Math.round(scale * 100) + "%" + (mode === "fit" ? " · fit" : "");
+}
+new ResizeObserver(() => applyHtmlZoom()).observe(document.getElementById("vbody"));
 // CSV/TSV as a table: quoted fields, embedded commas and newlines; first 5,000 rows.
 function parseDelimited(text, sep) {
   const rows = []; let row = [], cell = "", q = false;
@@ -552,8 +572,15 @@ async function loadViewer(project, scrollTop) {
         : kind === "image" ? `<div class="vimg"><img src="${esc(url)}" alt="${esc(rel.split("/").pop())}"></div>`
         : kind === "video" ? `<div class="vimg"><video class="vmedia" controls preload="metadata" src="${esc(url)}"></video></div>`
         : kind === "audio" ? `<div class="vimg"><audio controls preload="metadata" src="${esc(url)}"></audio></div>`
-        : `<div class="vbar">${htmlScripts.has(key) ? "Scripts allowed for this page" : "Scripts off"} · <button data-htmlscripts="${esc(key)}">${htmlScripts.has(key) ? "Turn off" : "Allow scripts"}</button></div>`
-          + `<iframe class="vframe" sandbox="${htmlScripts.has(key) ? "allow-scripts" : ""}" src="${esc(url)}" title="${esc(rel)}"></iframe>`;
+        : `<div class="vbar">${htmlScripts.has(key) ? "Scripts allowed for this page" : "Scripts off"} · <button data-htmlscripts="${esc(key)}">${htmlScripts.has(key) ? "Turn off" : "Allow scripts"}</button>`
+          + `<span class="vzoom"><button data-hz="-" aria-label="Zoom out">−</button><span data-hz-label>100%</span><button data-hz="+" aria-label="Zoom in">+</button><button data-hz="1">100%</button><button data-hz="fit">Fit</button></span></div>`
+          + `<div class="vframewrap"><iframe class="vframe vhtml" sandbox="${htmlScripts.has(key) ? "allow-scripts" : ""}" src="${esc(url)}" title="${esc(rel)}"></iframe></div>`;
+      if (kind === "html") {
+        let width = 0;
+        try { width = declaredWidth((await invoke("fs_read", { root, rel })).text); } catch {}
+        if (stale()) return;
+        htmlPage = { key, width }; applyHtmlZoom();
+      }
       body.classList.add("rich");
       viewer = { key, mtime: f.mtime };
       setHTML($("vmeta"), `${(f.size / 1024).toFixed(1)} KB · modified ${age(f.mtime)} ago`);
@@ -1123,6 +1150,11 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("[data-newmenu]")) { menuMode = menuMode === "newsess" ? null : "newsess"; render(); return; }
   if (e.target.closest("[data-sessmenu]")) { menuMode = menuMode === "sess" ? null : "sess"; render(); return; }
   if (e.target.closest("#archmenu .mi")) menuMode = null;   // choosing an item closes the menu; its own handler runs below
+  const hz = e.target.closest("[data-hz]");
+  if (hz) { const k = htmlPage.key, box = $("vbody").clientWidth, cur = htmlZoom.get(k) ?? "fit";
+    const now = cur === "fit" ? (htmlPage.width > box ? box / htmlPage.width : 1) : cur, v = hz.dataset.hz;
+    htmlZoom.set(k, v === "fit" ? "fit" : v === "1" ? 1 : Math.min(3, Math.max(0.2, Math.round((now + (v === "+" ? 0.1 : -0.1)) * 10) / 10)));
+    applyHtmlZoom(); return; }
   const hs = e.target.closest("[data-htmlscripts]");
   if (hs) { const k = hs.dataset.htmlscripts; htmlScripts.has(k) ? htmlScripts.delete(k) : htmlScripts.add(k); viewer = { key: null, mtime: 0 }; render(); return; }
   const cp = e.target.closest("[data-copy]"); if (cp) { navigator.clipboard?.writeText(cp.dataset.copy).catch(() => {}); render(); return; }

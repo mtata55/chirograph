@@ -519,6 +519,10 @@
     :root[data-theme="dark"] .vimg img, :root[data-theme="dark"] .vimg .vmedia { box-shadow:0 0 0 .5px rgba(255,255,255,.12); }
     :root[data-theme="dark"] .vbar button { background:#3A3A3D; }
     :root[data-theme="dark"] .vtable tbody tr:hover td { background:#2A2A2D; } :root[data-theme="dark"] .vtable tbody tr:hover td.rn { background:#333336; }
+    .vframewrap { flex:1; min-height:0; overflow:hidden; position:relative; }
+    .vframewrap .vframe { position:absolute; left:0; top:0; height:100%; }
+    .vbar .vzoom { margin-left:auto; display:inline-flex; align-items:center; gap:4px; }
+    .vbar .vzoom span { min-width:64px; text-align:center; font-variant-numeric:tabular-nums; }
   </style>
 </head>
 <body>
