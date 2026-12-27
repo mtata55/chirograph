@@ -1114,7 +1114,7 @@ function render() {
   const status = sel.waiting ? "Waiting for your first prompt"
     : stopped ? `${esc(askText(st))} · ${age(sel.since)}`
     : sel.who === "agent" || sel.who === "starting" ? `${esc(st?.doing || "Working")} · ${age(sel.since)}`
-    : sel.who === "me" ? `Finished · ${age(sel.since)} ago`
+    : sel.who === "me" ? `${esc(st?.last_action || "Finished")} · ${age(sel.since)} ago`
     : `${esc(LBL[sel.who])}${sel.since ? " · " + age(sel.since) + " ago" : ""}`;
   setHTML($("shead"), `${agentTag(agentOf(st || sel.pane))}<span class="title" title="${esc(st?.last_prompt || "")}">${esc(sel.title)}</span>
     ${pct >= 80 ? ctxChip(st) : ""}

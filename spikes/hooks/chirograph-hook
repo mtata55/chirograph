@@ -249,14 +249,23 @@ def describe(detail, past):
     if op == "edit" and base: return ("Edited " if past else "Editing ") + base
     if op == "read" and base: return ("Read " if past else "Reading ") + base
     if isinstance(cmd, str) and cmd.strip():
-        # Program plus its first plain argument: "npm test", "git commit", "curl x.io". Flags, quoted text,
-        # variables and env assignments are skipped, so header values and secrets never reach the label.
-        seg = re.sub(r"\"[^\"]*\"?|'[^']*'?", " ", cmd.strip().split("\n")[0].split("&&")[-1])   # first line only (heredocs), quoted text dropped
-        toks = [t for t in seg.split() if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", t)]
-        if not toks: return None
-        plain = [t for t in toks[1:] if not t.startswith("-") and not re.search(r"[\"'$`=<>|;(){}]", t)]
+        # Program plus its first plain argument: "npm test", "git commit", "curl x.io". First line only (heredocs);
+        # quoted text, flags, variables and env assignments are dropped, so header values and secrets never reach
+        # the label. In a chain the last real step counts (cd, export and exit are setup); in a pipe, the first.
+        line = re.sub(r"\"[^\"]*\"?|'[^']*'?", " ", cmd.strip().split("\n")[0])
+        SETUP, WRAP = {"cd", "export", "exit", "set", "source", ".", "true", ":", "pushd", "popd"}, {"sudo", "command", "env", "time", "nohup", "exec", "builtin"}
+        def words(segment):
+            toks = [t for t in segment.split("|")[0].split() if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", t)]
+            while toks and (toks[0] in WRAP or (toks[0].startswith("-") and len(toks) > 1)): toks = toks[1:]
+            return toks
+        steps = [w for w in (words(x) for x in re.split(r"&&|\|\||;", line)) if w]
+        if not steps: return None
+        real = [w for w in steps if os.path.basename(w[0]) not in SETUP]
+        toks = (real or steps)[-1]
+        plain = [t for t in toks[1:] if not t.startswith("-") and not re.search(r"[$`=<>(){}]", t)]
         arg = plain[0] if plain else ""
         if re.match(r"^[a-z]+://", arg): arg = re.sub(r"^[a-z]+://", "", arg).split("/")[0]
+        elif "/" in arg: arg = os.path.basename(arg.rstrip("/")) or arg
         return ("Ran " if past else "Running ") + (os.path.basename(toks[0]) + (" " + arg if arg else ""))[:40]
     if isinstance(url, str) and url:
         host = re.sub(r"^[a-z]+://", "", url).split("/")[0][:40]
