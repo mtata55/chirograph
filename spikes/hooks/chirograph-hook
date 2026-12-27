@@ -308,20 +308,35 @@ def turn_note(turn, ctype, detail):
     return t
 
 
-def turn_summary(t):
-    """One line for the rail: what the turn produced, most consequential first. None if it used no tools."""
-    if not t: return None
+FILLER = re.compile(r"^\s*(y(es|ep|eah)?|ok(ay)?|sure|go( ahead)?|do (it|that)|continue|proceed|thanks?( you)?|ty|cool|great|nice|fine|approved?|lgtm|next)\b[\s.!]*$", re.I)
+
+
+# Text that arrives through the prompt hook but isn't Meheryar's: background-task notices, subagent hand-backs,
+# messages from other sessions.
+INJECTED = re.compile(r"^\s*(<|\[Subagent|From Claude\b|From (a |another )?(session|agent)\b)", re.I)
+
+
+def substantive(prompt):
+    """Meheryar's own words that say what the work was about: not "go ahead", not an injected message."""
+    return (isinstance(prompt, str) and len(prompt.split()) >= 4 and not FILLER.match(prompt)
+            and not INJECTED.match(prompt))
+
+
+def turn_summary(t, asked=None):
+    """One line for the rail: what the turn produced, most consequential first (D-048). Commits, edits and files
+    shown are outcomes. A turn without them answered a question, and the hooks never see the answer, so the
+    line names the question: Meheryar's last substantive prompt."""
+    t = t or {}
     edits = t.get("edits") or []
     files = ", ".join(edits[:3]) + (f" +{len(edits) - 3}" if len(edits) > 3 else "")
     if t.get("commit"): return f"Committed: {t['commit']}"
     if edits: return f"Edited {files}" + (f" · showed you {t['shown']}" if t.get("shown") else "")
     if t.get("shown"): return f"Showed you {t['shown']}"
+    if asked: return "You: " + " ".join(asked.split())[:90]
     if t.get("search") == "Gmail": return "Searched Gmail"
     if t.get("search"): return f"Researched: {t['search']}"
     if t.get("fetch"): return f"Read {t['fetch']}"
-    parts = [f"read {t['reads']} file{'s' if t['reads'] != 1 else ''}"] if t.get("reads") else []
-    if t.get("runs"): parts.append(f"ran {t['runs']} command{'s' if t['runs'] != 1 else ''}")
-    return ("Looked into it · " + ", ".join(parts)) if parts else None
+    return None
 
 
 def update_status(driver, event):
@@ -360,6 +375,7 @@ def update_status(driver, event):
     # What the session is doing now and did last, for the rail (D-046). A new prompt starts a new turn; a turn
     # that ends without any tool call is a reply.
     doing, last, turn = prev.get("doing"), prev.get("last_action"), prev.get("turn")
+    asked = detail.get("prompt") if ctype == "prompt" and substantive(detail.get("prompt")) else prev.get("asked")
     if ctype == "prompt": turn = None
     turn = turn_note(turn, ctype, detail)
     if ctype == "prompt": doing, last = None, None
@@ -368,13 +384,12 @@ def update_status(driver, event):
         d = describe(detail, True)
         if d: last = ("Failed: " + d) if ctype == "tool:failed" else d
         doing = None
-        last = turn_summary(turn) or last
+        last = turn_summary(turn, None) or last
     elif ctype in ("turn_end", "interrupt", "session_end"):
         doing = None
-        last = turn_summary(turn) or last
-        if ctype == "turn_end" and not last: last = "Replied"
+        if ctype == "turn_end": last = turn_summary(turn, asked) or "Replied"
         if ctype == "interrupt": last = "Interrupted"
-    status["doing"], status["last_action"], status["turn"] = doing, last, turn
+    status["doing"], status["last_action"], status["turn"], status["asked"] = doing, last, turn, asked
     # One temporary file per process: agents such as Grok fire two hooks at the same instant, and a shared
     # name let their writes interleave into a corrupt file before the rename.
     tmp = "%s.%d.tmp" % (path, os.getpid())

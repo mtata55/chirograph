@@ -94,7 +94,13 @@ function agentTitle(pane) {
 }
 function titleOf(st, pane) {
   if (st.cc_name && !AUTO_NAME.test(st.cc_name)) return st.cc_name;
-  return (st.who !== "ended" && agentTitle(pane)) || st.title || st.cc_name || "Session " + st.session_id.slice(0, 8);
+  return trimTitle((st.who !== "ended" && agentTitle(pane)) || st.title || st.cc_name || "Session " + st.session_id.slice(0, 8), pane?.project || projectOf(st.cwd)?.name);
+}
+// Agents append the project or their own name to terminal titles ("Audit codebase | chirograph", "… - grok"); the
+// rail already says both, so drop them.
+function trimTitle(t, project) {
+  const names = [project, ...drivers.map((d) => d.name)].filter(Boolean).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return names.length ? t.replace(new RegExp(`\\s+[|–—-]\\s+(${names.join("|")})\\s*$`, "i"), "").trim() || t : t;
 }
 const ccWho = (c) => (c === "busy" || c === "shell" ? "agent" : c === "idle" || c === "waiting" ? "me" : null);
 function disagree(st) { const c = ccWho(st?.cc_status); return st && st.source === "hooks" && c && (st.who === "me" || st.who === "agent") && c !== st.who ? c : null; }
