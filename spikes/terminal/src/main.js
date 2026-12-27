@@ -955,6 +955,7 @@ function render() {
         }).join("") || `<div class="mh mnone">Nothing archived. Hover a tab and click × to archive it.</div>`)
         + `<div class="msep"></div>`
         + `<button class="mi" data-search="1"><span>Search sessions</span>${kbd("⌘K")}</button>`
+        + `<button class="mi" data-openfile="1"><span>Open file…</span>${kbd("⌘P")}</button>`
         + `<button class="mi" data-undo="1"><span>Reopen last closed</span>${kbd("⌘⇧T")}</button>`);
     }
     menu.style.display = "flex";
@@ -1159,7 +1160,8 @@ document.addEventListener("click", (e) => {
   if (hs) { const k = hs.dataset.htmlscripts; htmlScripts.has(k) ? htmlScripts.delete(k) : htmlScripts.add(k); viewer = { key: null, mtime: 0 }; render(); return; }
   const cp = e.target.closest("[data-copy]"); if (cp) { navigator.clipboard?.writeText(cp.dataset.copy).catch(() => {}); render(); return; }
   const et = e.target.closest("[data-endedtoggle]"); if (et) { endedOpen[tab] = !endedOpen[tab]; try { sessionStorage.setItem("cg-ended-open", JSON.stringify(endedOpen)); } catch {} render(); return; }
-  if (e.target.closest("[data-search]")) { menuMode = null; render(); swOpen(); return; }
+  if (e.target.closest("[data-search]")) { menuMode = null; render(); swOpen("go"); return; }
+  if (e.target.closest("[data-openfile]")) { menuMode = null; render(); swOpen("files"); return; }
   if (e.target.closest("[data-undo]")) { menuMode = null; render(); undoClose(); return; }
   const ic = e.target.closest("[data-idle]"); if (ic) { idleOpen = !idleOpen; try { sessionStorage.setItem("cg-idle-open", idleOpen ? "1" : "0"); } catch {} render(); return; }
   const t = e.target.closest("[data-tab]"); if (t) { tab = t.dataset.tab; menuMode = null; render(); return; }
@@ -1215,7 +1217,8 @@ window.addEventListener("keydown", (e) => {
   if (e.ctrlKey && !e.metaKey && e.code === "Backquote") { toggleTerminal(); e.preventDefault(); return; }
   if (!e.metaKey) return;
   if (e.code === "KeyT" && e.shiftKey && !e.altKey) { undoClose(); e.preventDefault(); e.stopPropagation(); return; }
-  if (e.key === "k" && !e.shiftKey && !e.altKey) { if (sw.el?.style.display === "flex") swClose(); else swOpen(); e.preventDefault(); e.stopPropagation(); return; }
+  if (e.key === "k" && !e.shiftKey && !e.altKey) { if (sw.el?.style.display === "flex" && sw.mode === "go") swClose(); else swOpen("go"); e.preventDefault(); e.stopPropagation(); return; }
+  if (e.key === "p" && !e.shiftKey && !e.altKey) { if (sw.el?.style.display === "flex" && sw.mode === "files") swClose(); else swOpen("files"); e.preventDefault(); e.stopPropagation(); return; }
   if (e.key === "0") { tab = "overview"; menuMode = null; render(); e.preventDefault(); return; }
   if (/^[1-9]$/.test(e.key)) {
     const names = ["home", ...visible().map((p) => p.name)], t = names[Number(e.key) - 1];
@@ -1297,8 +1300,44 @@ window.addEventListener("keydown", (e) => {   // ⌃⌘S: Show/Hide Sidebar, the
 // One list of live sessions and project tabs. Order is facts only: stopped on you (longest first), then the
 // agent moving, then by when you last touched it; projects follow. Typing filters by words; Enter jumps.
 // With no match, Enter starts a new session in the current project, named what you typed.
-const sw = { el: null, input: null, list: null, rows: [], idx: 0 };
+const sw = { el: null, input: null, list: null, rows: [], idx: 0, mode: "go" };
+// ⌘P: open a file from the current project as a tab in the side panel. Open tabs, then files agents touched
+// lately, rank first; typing matches the letters in order, file names beating folders.
+const fileIndex = {};   // project -> { at, files: [{ root, rel }], loading }
+function loadFileIndex(project) {
+  const c = fileIndex[project.name];
+  if (c && (c.loading || Date.now() - c.at < 30000)) return;
+  fileIndex[project.name] = { at: Date.now(), files: c?.files || [], loading: true };
+  Promise.all(folders(project).map((root) => invoke("fs_walk", { root }).then((rels) => rels.map((rel) => ({ root, rel })), () => [])))
+    .then((groups) => { fileIndex[project.name] = { at: Date.now(), files: groups.flat(), loading: false }; if (sw.mode === "files" && sw.el?.style.display === "flex") swRender(); });
+}
+function fuzzy(q, rel) {   // letters of q in order; consecutive and file-name matches score higher. -1: no match
+  if (!q) return 0;
+  const s = rel.toLowerCase(), base = s.slice(s.lastIndexOf("/") + 1), from = s.length - base.length;
+  let qi = 0, score = 0, last = -2;
+  for (let i = 0; i < s.length && qi < q.length; i++) if (s[i] === q[qi]) { score += i === last + 1 ? 3 : 1; if (i >= from) score += 2; last = i; qi++; }
+  if (qi < q.length) return -1;
+  if (base.includes(q)) score += 20; if (base.startsWith(q)) score += 15;
+  return score - rel.length * 0.01;
+}
+function fileRows(q) {
+  const project = projects.find((p) => p.name === tab); if (!project) return [];
+  loadFileIndex(project); loadTouched(project);
+  const idx = fileIndex[project.name] || { files: [] }, set = fileSets.get(ownerOf(tab));
+  const openKeys = new Set((set?.list || []).map(fileKey));
+  const touched = new Map((touchedCache[project.name]?.list || []).map((t, n) => [t.root + "|" + t.rel, n]));
+  const qq = q.trim().toLowerCase().replace(/\s+/g, "");
+  const rows = [];
+  for (const f of idx.files) {
+    const k = fileKey(f), sc = fuzzy(qq, f.rel); if (sc < 0) continue;
+    const boost = openKeys.has(k) ? 100 : touched.has(k) ? 50 - Math.min(40, touched.get(k)) : 0;
+    rows.push({ kind: "file", project, root: f.root, rel: f.rel, open: openKeys.has(k), touched: touched.has(k), score: sc + (qq ? boost / 10 : boost) });
+  }
+  rows.sort((a, b) => b.score - a.score || a.rel.localeCompare(b.rel));
+  return rows.slice(0, 60);
+}
 function swRows(q) {
+  if (sw.mode === "files") return fileRows(q);
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const hit = (txt) => words.every((w) => txt.toLowerCase().includes(w));
   const sess = [];
@@ -1319,13 +1358,16 @@ function swRender() {
   sw.rows = swRows(sw.input.value); sw.idx = Math.min(sw.idx, Math.max(0, sw.rows.length - 1));
   setHTML(sw.list, sw.rows.map((r, n) => {
     const on = n === sw.idx ? "on" : "";
+    if (r.kind === "file") { const slash = r.rel.lastIndexOf("/"), other = r.root !== r.project.path ? (projectOf(r.root)?.name || r.root.split("/").pop()) + " · " : "";
+      return `<button class="swrow ${on}" data-sw="${n}"><span class="swp">${r.open ? "●" : r.touched ? "◦" : ""}</span><span class="swt">${esc(r.rel.slice(slash + 1))}</span><span class="sws">${esc(other + (slash > 0 ? r.rel.slice(0, slash) : ""))}${r.open ? " · open" : r.touched ? " · touched by an agent" : ""}</span></button>`; }
     if (r.kind === "session") return `<button class="swrow ${on}" data-sw="${n}">${agentTag(agentOf(r.i.st || r.i.pane))}<span class="swt">${esc(r.i.title)}</span><span class="sws">${esc(r.p.name)} · ${waitText(r.i.st) ? esc(waitText(r.i.st)) : LBL[r.i.who]} · ${age(isStopped(r.i) ? r.i.since : touchTs(r.i))}</span></button>`;
     if (r.kind === "project") return `<button class="swrow ${on}" data-sw="${n}"><span class="swp">▦</span><span class="swt">${esc(r.p.name)}</span><span class="sws">${r.p.archived ? "archived · " : ""}project</span></button>`;
     return `<button class="swrow ${on}" data-sw="${n}"><span class="swp">+</span><span class="swt">New ${esc(defaultAgent(r.p.name))} session “${esc(r.label)}”</span><span class="sws">in ${esc(r.p.name)}</span></button>`;
-  }).join("") || `<div class="swempty">Nothing matches. Open a project tab first to create a session here.</div>`);
+  }).join("") || `<div class="swempty">${sw.mode === "files" ? (projects.some((p) => p.name === tab) ? (fileIndex[tab]?.loading ? "Listing files…" : "No file matches.") : "Open a project tab first: ⌘P searches that project's files.") : "Nothing matches. Open a project tab first to create a session here."}</div>`);
   sw.list.querySelector(".swrow.on")?.scrollIntoView({ block: "nearest" });
 }
-function swOpen() {
+function swOpen(mode = "go") {
+  sw.mode = mode;
   if (!sw.el) {
     sw.el = document.createElement("div"); sw.el.id = "switcher";
     sw.el.innerHTML = `<div class="swbox"><input class="swin" placeholder="Filter or create…" spellcheck="false" autocomplete="off"><div class="swlist"></div></div>`;
@@ -1342,12 +1384,14 @@ function swOpen() {
       e.stopPropagation();
     });
   }
+  sw.input.placeholder = mode === "files" ? `Open a file in ${projects.some((p) => p.name === tab) ? tab : "this project"}…` : "Filter or create…";
   sw.input.value = ""; sw.idx = 0; sw.el.style.display = "flex"; swRender(); sw.input.focus();
 }
 function swClose() { if (sw.el) sw.el.style.display = "none"; selectedItem(tab)?.pane?.term.focus(); }
 function swPick() {
   const r = sw.rows[sw.idx]; if (!r) return;
   swClose();
+  if (r.kind === "file") { openFile(r.project, r.rel, r.root); return; }
   if (r.kind === "session") { if (r.p.archived) setArchived(r.p.name, false); tab = r.p.name; selMap[r.p.name] = r.i.key; render(); selectedItem(tab)?.pane?.term.focus(); }
   else if (r.kind === "project") { if (r.p.archived) setArchived(r.p.name, false); else { tab = r.p.name; render(); } }
   else newSession(r.p.name, { label: r.label });

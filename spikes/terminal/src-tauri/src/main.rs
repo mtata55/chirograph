@@ -595,6 +595,33 @@ fn fs_mtime(root: String, rel: String) -> Result<u64, String> {
     Ok(mtime_ms(&std::fs::metadata(&f).map_err(|e| e.to_string())?))
 }
 
+/// Every file under a project folder, as paths relative to it, for ⌘P. Same confinement as fs_list; skips
+/// SKIP_DIRS and hidden folders, never follows a symlink, stops at 20,000 files and 16 levels.
+#[tauri::command]
+async fn fs_walk(root: String) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || walk_project(&root)).await.map_err(|e| e.to_string())?
+}
+fn walk_project(root: &str) -> Result<Vec<String>, String> {
+    let base = resolve_in_project(root, "")?;
+    let mut out = Vec::new(); let mut stack = vec![(base.clone(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_symlink() { continue }
+            if ft.is_dir() {
+                if depth < 16 && !name.starts_with('.') && !SKIP_DIRS.contains(&name.as_str()) { stack.push((e.path(), depth + 1)); }
+            } else if ft.is_file() && name != ".DS_Store" {
+                if let Ok(rel) = e.path().strip_prefix(&base) { out.push(rel.to_string_lossy().to_string()); }
+                if out.len() >= 20_000 { out.sort(); return Ok(out) }
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
 #[tauri::command]
 async fn touched_files(root: String) -> Result<Vec<events::Touched>, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -1042,7 +1069,7 @@ fn main() {
             if let Some(choice) = event.id().as_ref().strip_prefix("appearance:") { let _ = app.emit("appearance", choice.to_string()); }
             if let Some(n) = event.id().as_ref().strip_prefix("find:").and_then(|n| n.parse::<isize>().ok()) { text_finder(app, n); }
         })
-        .invoke_handler(tauri::generate_handler![default_cwd, projects, add_project, set_appearance, fs_stat, set_project_meta, tmux_titles, sessions, drivers, tmux_sessions, tmux_set_meta, fs_list, fs_read, fs_mtime, touched_files, overview, open_in_editor, read_json, take_requests, list_dir, set_archived, end_external, open_external, load_open, save_open, pty_spawn, pty_list, pty_attach, pty_forget, pty_write, pty_resize, pty_kill])
+        .invoke_handler(tauri::generate_handler![default_cwd, projects, add_project, set_appearance, fs_stat, fs_walk, set_project_meta, tmux_titles, sessions, drivers, tmux_sessions, tmux_set_meta, fs_list, fs_read, fs_mtime, touched_files, overview, open_in_editor, read_json, take_requests, list_dir, set_archived, end_external, open_external, load_open, save_open, pty_spawn, pty_list, pty_attach, pty_forget, pty_write, pty_resize, pty_kill])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
@@ -1237,6 +1264,13 @@ mod tests {
         assert_eq!(super::serve_file(&format!("/{}/../outside/leak.png", b64(&root)), None).0, 403, "dot-dot escape");
         assert_eq!(super::serve_file(&format!("/{}/%2E%2E/outside/leak.png", b64(&root)), None).0, 403, "encoded dot-dot");
         assert_eq!(super::serve_file(&format!("/{}/leak.png", b64(&outside.to_string_lossy())), None).0, 403, "unconfigured root");
+        // ⌘P's file list: inside the project only, no symlinked escapes, no hidden or skipped folders
+        std::fs::create_dir_all(proj.join(".git")).unwrap(); std::fs::write(proj.join(".git/config"), "x").unwrap();
+        std::fs::create_dir_all(proj.join("node_modules/m")).unwrap(); std::fs::write(proj.join("node_modules/m/i.js"), "x").unwrap();
+        let all = super::walk_project(&root).unwrap();
+        assert!(all.contains(&"memos/a.md".to_string()) && all.contains(&"memos/clip.mp4".to_string()));
+        assert!(!all.iter().any(|f| f.starts_with(".git") || f.starts_with("node_modules") || f == "link.txt"), "{all:?}");
+        assert!(super::walk_project(&outside.to_string_lossy()).is_err(), "unconfigured root");
         std::fs::remove_dir_all(&tmp).ok();
     }
 
