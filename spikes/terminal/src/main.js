@@ -1370,7 +1370,7 @@ function swRows(q) {
   }
   rows.splice(40);
   const here = projects.find((p) => p.name === tab) || projects.find((p) => p.name === selItemProject());
-  if (q.trim() && here && !sw.request) rows.push({ kind: "create", p: here, label: q.trim() });
+  if (q.trim() && here && !sw.request && !sw.warning) rows.push({ kind: "create", p: here, label: q.trim() });
   return rows;
 }
 function selItemProject() { return tab && tab !== "home" && tab !== "overview" ? tab : null; }
@@ -1436,9 +1436,11 @@ function swSearch() {
         const hits = await invoke("search_prompts", { words });
         if (request !== sw.request) return;
         sw.history = new Map(Object.entries(hits));
-      } catch {
+      } catch (error) {
         if (request !== sw.request) return;
-        sw.warning = "Prompt search unavailable. Searching titles and projects only.";
+        sw.warning = /command.*not found|unknown command/i.test(String(error))
+          ? "Restart Chirograph to enable prompt search. Showing titles and projects only."
+          : "Prompt search failed. Showing titles and projects only.";
       }
       sw.request = null;
       swRender();
