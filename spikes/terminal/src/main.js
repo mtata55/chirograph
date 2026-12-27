@@ -375,6 +375,7 @@ let stripOrder = ["home"];   // tab names in the order the strip shows them (set
 // ⌘↑ / ⌘↓: previous / next session in this project, in the rail's order. Text fields keep the Mac meaning
 // (start / end of text); a terminal's hidden textarea isn't one of those.
 let railOrder = [];
+let stabShown = null;   // the side-panel tab last scrolled into view
 const isSessionStep = (e) => e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown");
 const inTextField = (el) => !!el?.closest?.("input, textarea, select, [contenteditable='true']") && !el.classList.contains("xterm-helper-textarea");
 function cycleSession(dir) {
@@ -1048,16 +1049,21 @@ function render() {
   if ($("viewer").classList.contains("open") !== vOpen) $("viewer").classList.toggle("open", vOpen);
   $("viewgrip").style.display = vOpen ? "block" : "none";
   if (vOpen) {
-    setHTML($("stabs"), (fset?.list || []).map((f) => { const k = fileKey(f), on = act === "file" && fset.cur === k;
+    const oldTabs = $("stabs").querySelector(".stabscroll"), tabsX = oldTabs?.scrollLeft || 0;
+    // tabs scroll inside the panel; + and Hide stay put
+    setHTML($("stabs"), `<div class="stabscroll">` + (fset?.list || []).map((f) => { const k = fileKey(f), on = act === "file" && fset.cur === k;
         return `<button class="stab ${on ? "on" : ""}" data-sfile="${esc(k)}" title="${esc(f.root + "/" + f.rel)}"><span class="sn">${esc(f.rel.split("/").pop())}</span><span class="sx" data-sfclose="${esc(k)}" title="Close this file">×</span></button>`; }).join("")
-      + terms.map((p, n) => `<button class="stab ${act === p.key ? "on" : ""}" data-stab="${p.key}" title="${esc(p.cwd)}"><span class="sn">${p.label ? esc(p.label) : "Terminal" + (terms.length > 1 ? " " + (n + 1) : "")}</span><span class="sx" data-tkill="${p.key}" title="End this terminal">×</span></button>`).join("")
+      + terms.map((p, n) => `<button class="stab ${act === p.key ? "on" : ""}" data-stab="${p.key}" title="${esc(p.cwd)}"><span class="sn">${p.label ? esc(p.label) : "Terminal" + (terms.length > 1 ? " " + (n + 1) : "")}</span><span class="sx" data-tkill="${p.key}" title="End this terminal">×</span></button>`).join("") + `</div>`
       + (termDriver() ? `<button class="stab plus" data-tnew="1" title="New terminal ${sel?.pane ? "beside this session" : "in this project"}">+</button>` : "")
       + `<button class="stab" id="shide" data-shide="1" title="Hide the panel. Terminals keep running. ⌃\`">Hide ⟩</button>`);
+    const tabsEl = $("stabs").querySelector(".stabscroll"), actKey = tab + "|" + (act === "file" ? fileKey(vf) : act);
+    if (tabsEl !== oldTabs) tabsEl.scrollLeft = tabsX;   // a re-render keeps the scroll position
+    if (stabShown !== actKey) { stabShown = actKey; tabsEl.querySelector(".stab.on")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }
     $("vfile").style.display = act === "file" ? "flex" : "none";
     $("tpanes").style.display = typeof act === "number" ? "block" : "none";
   }
   if (vOpen && act === "file") {
-    $("vpath").textContent = vrel;
+    $("vpath").textContent = "\u200e" + vrel;   // the path is cut from the left (rtl); the mark keeps a leading dot in place
     const from = vf.root === project.path ? "" : projectOf(vf.root)?.name || vf.root;
     $("vfrom").textContent = from; $("vfrom").style.display = from ? "" : "none"; $("vpath").title = vf.root + "/" + vrel;
     if (viewer.key !== fileKey(vf)) { viewer.key = fileKey(vf); loadViewer(project, true); }
