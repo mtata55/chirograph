@@ -1,24 +1,48 @@
-//! Docked Chrome companion: splits the current monitor 60/40 (Chirograph left, a tracked Google Chrome
+//! Docked Chrome companion: splits the current monitor 50/50 (Chirograph left, a tracked Google Chrome
 //! window right) and restores Chirograph's previous bounds when toggled off. Uses Chrome's own AppleScript
 //! dictionary via `osascript` argv (no string interpolation, no Accessibility permission needed).
 
 use super::*;
+use serde::Deserialize;
 use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize};
 
-const SPLIT_LEFT_RATIO: f64 = 0.60;
+// 50/50: at 40% a laptop screen left Chrome too narrow for pages like Gmail, which clip instead of reflowing.
+const SPLIT_LEFT_RATIO: f64 = 0.50;
 
-#[derive(Default)]
 pub(crate) struct BrowserDock {
     state: Mutex<DockState>,
 }
 
-#[derive(Default, Clone)]
+/// Starts from what the last run left (<home>/browser.json): without it, every restart forgot the docked Chrome
+/// window and made a new one, and a restart while docked forgot Chirograph's own size.
+impl Default for BrowserDock {
+    fn default() -> Self { BrowserDock { state: Mutex::new(DockState::load()) } }
+}
+
+#[derive(Default, Clone, Serialize, Deserialize)]
 struct DockState {
     docked: bool,
     chrome_window_id: Option<i64>,
     saved_pos: Option<(i32, i32)>,
     saved_size: Option<(u32, u32)>,
-    watcher_gen: u64,
+    #[serde(skip)]
+    watcher_gen: u64,   // 0 until this process starts a watcher
+}
+
+impl DockState {
+    fn path() -> std::path::PathBuf { wb_home().join("browser.json") }
+    fn load() -> Self { Self::load_from(&Self::path()) }
+    fn save(&self) { self.save_to(&Self::path()) }
+    fn load_from(p: &std::path::Path) -> Self {
+        std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+    /// Written after every change, atomically; a failed write only costs the memory across a restart.
+    fn save_to(&self, p: &std::path::Path) {
+        let tmp = p.with_extension("json.tmp");
+        if let Ok(text) = serde_json::to_string_pretty(self) {
+            if std::fs::write(&tmp, text).is_ok() { let _ = std::fs::rename(&tmp, p); }
+        }
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -38,7 +62,7 @@ pub(crate) struct SplitGeometry {
     pub(crate) chrome_bottom: i32,
 }
 
-/// Pure: compute left-60% physical window rect for Chirograph and right-40% logical bounds
+/// Pure: compute the left-half physical window rect for Chirograph and the right-half logical bounds
 /// `{left, top, right, bottom}` for Chrome's AppleScript dictionary.
 pub(crate) fn split_geometry(work_x: i32, work_y: i32, work_w: u32, work_h: u32, scale: f64) -> SplitGeometry {
     let scale = if scale > 0.0 { scale } else { 1.0 };
@@ -182,7 +206,9 @@ fn spawn_chrome_watcher(app: tauri::AppHandle, win_id: i64, gen_id: u64) {
                 else {
                     st.docked = false;
                     if state == "closed" { st.chrome_window_id = None; }
-                    Some((st.saved_pos.take(), st.saved_size.take()))
+                    let saved = (st.saved_pos.take(), st.saved_size.take());
+                    st.save();
+                    Some(saved)
                 }
             };
             if let Some((pos, size)) = restored {
@@ -218,12 +244,19 @@ fn dock_chrome(_url: &str, _win_id: Option<i64>, _g: &SplitGeometry) -> Result<i
 }
 
 #[tauri::command]
-pub(crate) fn browser_status(dock: State<BrowserDock>) -> BrowserStatus {
-    let st = dock.state.lock().unwrap_or_else(|e| e.into_inner());
+pub(crate) fn browser_status(app: tauri::AppHandle, dock: State<BrowserDock>) -> BrowserStatus {
+    let mut st = dock.state.lock().unwrap_or_else(|e| e.into_inner());
+    // Docked when the app last quit: watch that window again, so closing Chrome still restores Chirograph's size.
+    if st.docked && st.watcher_gen == 0 {
+        if let Some(id) = st.chrome_window_id {
+            st.watcher_gen = 1;
+            spawn_chrome_watcher(app, id, 1);
+        }
+    }
     BrowserStatus { docked: st.docked }
 }
 
-/// Dock Chrome on the right 40% beside Chirograph (left 60%), optionally opening `url`.
+/// Dock Chrome on the right half beside Chirograph (left half), optionally opening `url`.
 /// Reuses the same tracked Chrome window across calls; preserves Chirograph's pre-dock bounds.
 #[tauri::command]
 pub(crate) async fn browser_open(
@@ -255,9 +288,9 @@ pub(crate) async fn browser_open(
         (None, None)
     };
 
-    // Dock Chrome on the right 40% (index 1 + activate lifts it above other apps), then snap Chirograph
-    // to the left 60% and focus Chirograph so Chrome's *other* windows stay buried behind Chirograph.
-    // Resulting z-order: Chirograph (left 60%) -> docked Chrome (right 40%) -> other Chrome windows.
+    // Dock Chrome on the right half (index 1 + activate lifts it above other apps), then snap Chirograph
+    // to the left half and focus Chirograph so Chrome's *other* windows stay buried behind Chirograph.
+    // Resulting z-order: Chirograph (left half) -> docked Chrome (right half) -> other Chrome windows.
     let new_win_id = tauri::async_runtime::spawn_blocking(move || dock_chrome(&clean_url, prev_win_id, &geom))
         .await
         .map_err(|e| e.to_string())??;
@@ -283,6 +316,7 @@ pub(crate) async fn browser_open(
         }
         st.chrome_window_id = Some(new_win_id);
         st.docked = true;
+        st.save();
         st.watcher_gen += 1;
         st.watcher_gen
     };
@@ -302,7 +336,9 @@ pub(crate) async fn browser_close(
         let mut st = dock.state.lock().unwrap_or_else(|e| e.into_inner());
         st.docked = false;
         st.watcher_gen += 1;
-        (st.saved_pos.take(), st.saved_size.take())
+        let saved = (st.saved_pos.take(), st.saved_size.take());
+        st.save();   // the Chrome window id is kept: the next dock reuses that window
+        saved
     };
     restore_window(&app, saved_pos, saved_size);
     Ok(BrowserStatus { docked: false })
@@ -326,18 +362,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn split_geometry_divides_work_area_60_40_across_scale_factors() {
+    fn split_geometry_divides_work_area_in_half_across_scale_factors() {
         // 1512x982 logical Retina display (3024x1964 physical) with 38pt menu bar (76px)
         let g = split_geometry(0, 76, 3024, 1888, 2.0);
         assert_eq!((g.left_phys_x, g.left_phys_y), (0, 76));
-        assert_eq!((g.left_phys_w, g.left_phys_h), (1814, 1888));
-        assert_eq!((g.chrome_left, g.chrome_top, g.chrome_right, g.chrome_bottom), (907, 38, 1512, 982));
+        assert_eq!((g.left_phys_w, g.left_phys_h), (1512, 1888));
+        assert_eq!((g.chrome_left, g.chrome_top, g.chrome_right, g.chrome_bottom), (756, 38, 1512, 982));
 
         // Secondary monitor offset to the right at 1x scale
         let g2 = split_geometry(1512, 25, 2560, 1415, 1.0);
         assert_eq!(g2.left_phys_x, 1512);
-        assert_eq!(g2.left_phys_w, 1536);
-        assert_eq!((g2.chrome_left, g2.chrome_top, g2.chrome_right, g2.chrome_bottom), (3048, 25, 4072, 1440));
+        assert_eq!(g2.left_phys_w, 1280);
+        assert_eq!((g2.chrome_left, g2.chrome_top, g2.chrome_right, g2.chrome_bottom), (2792, 25, 4072, 1440));
+    }
+
+    #[test]
+    fn dock_state_survives_a_restart() {
+        let f = std::env::temp_dir().join(format!("cg-dock-{}.json", std::process::id()));
+        assert!(!DockState::load_from(&f).docked, "no file: not docked, no window");
+        let st = DockState { docked: true, chrome_window_id: Some(1234), saved_pos: Some((10, 20)), saved_size: Some((1400, 900)), watcher_gen: 7 };
+        st.save_to(&f);
+        let back = DockState::load_from(&f);
+        assert_eq!((back.docked, back.chrome_window_id, back.saved_pos, back.saved_size), (true, Some(1234), Some((10, 20)), Some((1400, 900))));
+        assert_eq!(back.watcher_gen, 0, "a new process starts with no watcher");
+        std::fs::remove_file(f).unwrap();
     }
 
     #[test]
