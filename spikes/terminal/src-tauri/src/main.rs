@@ -950,6 +950,22 @@ fn save_open(list: serde_json::Value) -> Result<(), String> {
     std::fs::rename(&tmp, &f).map_err(|e| e.to_string())
 }
 
+/// Workstreams (Phase 1): which sessions belong together, kept in the home so its git history covers them.
+#[tauri::command]
+fn load_workstreams() -> Result<serde_json::Value, String> {
+    let f = wb_home().join("workstreams.json");
+    if !f.exists() { return Ok(serde_json::json!({ "workstreams": [] })) }
+    serde_json::from_str(&std::fs::read_to_string(&f).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn save_workstreams(data: serde_json::Value) -> Result<(), String> {
+    if !data["workstreams"].is_array() { return Err("expected {workstreams: [...]}".into()) }
+    let f = wb_home().join("workstreams.json");
+    let tmp = wb_home().join("workstreams.json.tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(&data).unwrap()).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &f).map_err(|e| e.to_string())
+}
+
 /// End a Claude session running elsewhere so it can be resumed here.
 /// Only signals a PID whose Claude session file names exactly this session id.
 #[tauri::command]
@@ -1081,7 +1097,7 @@ fn main() {
             if let Some(choice) = event.id().as_ref().strip_prefix("appearance:") { let _ = app.emit("appearance", choice.to_string()); }
             if let Some(n) = event.id().as_ref().strip_prefix("find:").and_then(|n| n.parse::<isize>().ok()) { text_finder(app, n); }
         })
-        .invoke_handler(tauri::generate_handler![default_cwd, projects, add_project, set_appearance, fs_stat, fs_walk, set_project_meta, tmux_titles, sessions, search_prompts, drivers, tmux_sessions, tmux_set_meta, fs_list, fs_read, fs_mtime, touched_files, overview, open_in_editor, read_json, take_requests, list_dir, set_archived, end_external, open_external, load_open, save_open, pty_spawn, pty_list, pty_attach, pty_forget, pty_write, pty_resize, pty_kill])
+        .invoke_handler(tauri::generate_handler![default_cwd, projects, add_project, set_appearance, fs_stat, fs_walk, set_project_meta, tmux_titles, sessions, search_prompts, drivers, tmux_sessions, tmux_set_meta, fs_list, fs_read, fs_mtime, touched_files, overview, open_in_editor, read_json, take_requests, list_dir, set_archived, end_external, open_external, load_open, save_open, load_workstreams, save_workstreams, pty_spawn, pty_list, pty_attach, pty_forget, pty_write, pty_resize, pty_kill])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
