@@ -18,3 +18,7 @@ __pycache__/
 
 # the compiled helper (D-052)
 hooks/target/
+
+# bundled tmux (D-052): build cache and output
+app/vendor/tmux/.build/
+app/src-tauri/binaries/

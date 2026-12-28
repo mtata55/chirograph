@@ -30,8 +30,18 @@ bind -T copy-mode MouseDragEnd1Pane send -X copy-pipe-and-cancel pbcopy
 bind -T copy-mode-vi MouseDragEnd1Pane send -X copy-pipe-and-cancel pbcopy
 ";
 
+/// The tmux that hosts agent sessions (D-029), first found of: CHIROGRAPH_TMUX; the copy bundled beside the app's
+/// executable (D-052); this source tree's build (app/vendor/tmux/build.sh); then Homebrew's. Found once per process.
 pub(crate) fn tmux_bin() -> Option<&'static str> {
-    ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux"].into_iter().find(|p| std::path::Path::new(p).exists())
+    static BIN: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    BIN.get_or_init(|| {
+        let triple = if cfg!(target_arch = "aarch64") { "aarch64-apple-darwin" } else { "x86_64-apple-darwin" };
+        let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("tmux")));
+        let built = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries").join(format!("tmux-{triple}"));
+        std::env::var("CHIROGRAPH_TMUX").ok().filter(|s| !s.is_empty()).map(std::path::PathBuf::from).into_iter()
+            .chain(beside).chain([built, "/opt/homebrew/bin/tmux".into(), "/usr/local/bin/tmux".into()])
+            .find(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned())
+    }).as_deref()
 }
 
 pub(crate) fn tmux_conf() -> std::path::PathBuf {
