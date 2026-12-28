@@ -12,6 +12,8 @@ HERE = Path(__file__).resolve().parent
 # The hook under test: the Python script, or the compiled helper with CHIROGRAPH_TEST_HELPER=1 (D-052).
 HOOK = ([str(HERE / "target" / "release" / "chirograph"), "hook"] if os.environ.get("CHIROGRAPH_TEST_HELPER")
         else [sys.executable, str(HERE / "chirograph-hook")])
+BROWSE = ([str(HERE / "target" / "release" / "chirograph"), "browse"] if os.environ.get("CHIROGRAPH_TEST_HELPER")
+          else [str(HERE / "chirograph-browse")])
 
 
 class Hooks(unittest.TestCase):
@@ -211,7 +213,7 @@ class Hooks(unittest.TestCase):
 
     def test_browse_reports_what_happened(self):
         # Non-http(s) URLs are refused locally before sending any request.
-        r = subprocess.run([HERE / "chirograph-browse", "file:///tmp/x.command"], env=self.env, capture_output=True, text=True)
+        r = subprocess.run(BROWSE + ["file:///tmp/x.command"], env=self.env, capture_output=True, text=True)
         self.assertEqual(r.returncode, 2)
         self.assertEqual(list(self.root.glob("browse-request-*.json")), [])
 
@@ -228,6 +230,6 @@ class Hooks(unittest.TestCase):
                                    ({"where": "refused", "reason": "exit Full Screen"}, 3, "refused it (exit Full Screen)")]:
             with concurrent.futures.ThreadPoolExecutor(1) as pool:
                 pool.submit(app, answer)
-                r = subprocess.run([HERE / "chirograph-browse", "https://example.com"], env=self.env, capture_output=True, text=True)
+                r = subprocess.run(BROWSE + ["https://example.com"], env=self.env, capture_output=True, text=True)
             self.assertEqual(r.returncode, code)
             self.assertIn(text, r.stdout + r.stderr)

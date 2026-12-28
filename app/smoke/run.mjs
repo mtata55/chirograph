@@ -64,6 +64,7 @@ window.__TAURI_INTERNALS__ = {
   transformCallback: () => ++cb,
   invoke: async (cmd, args) => {
     if (!seen.has(cmd)) { seen.add(cmd); console.log("SMOKE-CALL " + cmd); }
+    if (cmd === "tmux_set_meta") console.log("SMOKE-META " + JSON.stringify(args));
     if (cmd.startsWith("plugin:")) return 1;
     const d = window.__SMOKE_DATA__;
     if (cmd in d) return JSON.parse(JSON.stringify(d[cmd]));
@@ -97,6 +98,8 @@ const calls = new Set(lines.filter((l) => l.includes("SMOKE-CALL")).map((l) => l
 const errors = lines.filter((l) => /SMOKE-ERROR|SMOKE-REJECTION|Uncaught/.test(l));
 const required = ["projects", "sessions", "pty_list", "pty_attach", "take_requests"];
 const missing = required.filter((c) => !calls.has(c));
+if (process.env.SMOKE_VERBOSE) console.log("calls: " + [...calls].sort().join(", "));
+if (process.env.SMOKE_VERBOSE) for (const l of lines.filter((l) => l.includes("SMOKE-META"))) console.log("  " + l.slice(0, 220));
 console.log(`smoke: ${data.projects.length} projects, ${data.sessions.length} sessions, ${data.pty_list.length} panes; ${calls.size} backend commands called`);
 for (const e of errors) console.log("  error: " + e.slice(0, 300));
 if (missing.length) console.log("  start-up never reached: " + missing.join(", "));
