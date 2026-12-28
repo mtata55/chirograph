@@ -300,11 +300,19 @@ fn tmux_sessions() -> Vec<serde_json::Value> {
 /// One tmux call; polled with the session list so the rail can name sessions the way the agent does.
 #[tauri::command]
 fn tmux_titles() -> std::collections::HashMap<String, String> {
-    let Ok(out) = tmux(&["list-panes", "-a", "-F", "#{session_name}\t#{pane_title}"]) else { return Default::default() };
+    let Ok(out) = tmux(&["list-panes", "-a", "-F", "#{session_name}\t#{pane_title}\t#{host}\t#{host_short}"]) else { return Default::default() };
     out.lines().filter_map(|l| {
-        let (name, title) = l.split_once('\t')?;
-        (valid_tmux_name(name) && !title.trim().is_empty()).then(|| (name.to_string(), title.chars().take(200).collect()))
+        let mut f = l.split('\t');
+        let (name, title, host, short) = (f.next()?, f.next()?, f.next().unwrap_or(""), f.next().unwrap_or(""));
+        (valid_tmux_name(name) && is_title(title, host, short)).then(|| (name.to_string(), title.chars().take(200).collect()))
     }).collect()
+}
+
+/// A pane title the agent set. tmux starts every pane titled with the host name, so an agent that never sets a
+/// title (Antigravity) would otherwise be named after the machine.
+fn is_title(title: &str, host: &str, short: &str) -> bool {
+    let t = title.trim();
+    !t.is_empty() && t != host && t != short
 }
 
 /// Keep a tmux session's metadata current (e.g. the agent's session id once it's known).
@@ -1190,6 +1198,14 @@ mod tests {
         assert!(b("shell").unwrap().is_none());
         assert!(b("resume:claude:abc;rm -rf ~").is_err(), "shell injection via session id");
         assert!(b("start:nope").is_err(), "unknown agent");
+    }
+
+    #[test]
+    fn host_name_is_not_a_title() {
+        assert!(!super::is_title("Meheryars-MacBook-Pro.local", "Meheryars-MacBook-Pro.local", "Meheryars-MacBook-Pro"));
+        assert!(!super::is_title("Meheryars-MacBook-Pro", "Meheryars-MacBook-Pro.local", "Meheryars-MacBook-Pro"));
+        assert!(!super::is_title("  ", "h", "h"));
+        assert!(super::is_title("Audit codebase", "Meheryars-MacBook-Pro.local", "Meheryars-MacBook-Pro"));
     }
 
     #[test]
