@@ -1200,7 +1200,7 @@ mod tests {
         }
         // the shipped icons pass
         let real = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../hooks/drivers");
-        for n in ["claude", "codex", "grok"] { assert!(super::driver_icon(&real, &format!("icons/{n}.svg")).is_some(), "{n}"); }
+        for n in ["claude", "codex", "grok", "antigravity"] { assert!(super::driver_icon(&real, &format!("icons/{n}.svg")).is_some(), "{n}"); }
         std::fs::remove_dir_all(&dir).ok();
     }
 

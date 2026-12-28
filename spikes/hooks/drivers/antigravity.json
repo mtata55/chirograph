@@ -1,0 +1,85 @@
+{
+  "name": "antigravity",
+  "family": "google",
+  "process_names": [
+    "agy"
+  ],
+  "session_env": "ANTIGRAVITY_CONVERSATION_ID",
+  "start": "agy",
+  "resume": "agy --conversation {session_id}",
+  "headless": "agy -p",
+  "instructions": "AGENTS.md",
+  "imports": false,
+  "capabilities": [
+    "prompt",
+    "tool",
+    "turn_end",
+    "resume",
+    "pid"
+  ],
+  "tool_kinds": {
+    "edit": [
+      "edit_file",
+      "write_file"
+    ],
+    "read": [
+      "read_file"
+    ]
+  },
+  "hooks": {
+    "tier": "shell",
+    "install": "~/.gemini/config/hooks.json",
+    "event_field": "hookEventName",
+    "context_json": {
+      "injectSteps": [
+        {
+          "systemMessage": {
+            "systemMessage": "{text}"
+          }
+        }
+      ]
+    },
+    "events": {
+      "SessionStart": "session_start",
+      "PreInvocation": {
+        "by": "invocationNum",
+        "values": {
+          "0": "prompt"
+        },
+        "default": null
+      },
+      "PreToolUse": "tool:pre",
+      "PostToolUse": {
+        "by": "error",
+        "nonempty": "tool:failed",
+        "default": "tool:post"
+      },
+      "Stop": {
+        "by": "terminationReason",
+        "values": {
+          "USER_CANCELED": "interrupt"
+        },
+        "default": "turn_end"
+      }
+    },
+    "fields": {
+      "session_id": "conversationId",
+      "cwd": "cwd",
+      "transcript_path": "transcriptPath",
+      "prompt": "lastUserInput",
+      "tool": "toolCall.name",
+      "tool_input": "toolCall.args",
+      "reason": "terminationReason",
+      "message": "toolCall.args.toolSummary",
+      "path": [
+        "toolCall.args.Path",
+        "toolCall.args.AbsolutePath",
+        "toolCall.args.TargetFile"
+      ],
+      "url": "toolCall.args.Url",
+      "command": "toolCall.args.CommandLine",
+      "query": "toolCall.args.Query"
+    }
+  },
+  "icon": "icons/antigravity.svg"
+}

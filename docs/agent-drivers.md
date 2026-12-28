@@ -122,6 +122,19 @@ Checked on real payloads from one headless and two interactive sessions, not jus
 - xAI's filter refuses prompts that ask the model to list its own instructions; that surfaces as `StopFailure` (mapped to turn_end).
 
 
+## Antigravity CLI driver (28 Dec 2026, agy 1.6.4)
+
+Google ended Gemini CLI for personal accounts on 18 June 2026; its replacement is Antigravity CLI (`agy`), which runs Gemini models (Neon, Carbon, Hydrogen) and also Claude Opus and Sonnet. Checked on real payloads from headless runs and one interactive session, not just the docs.
+- **Install** without the official script's shell edits: fetch `manifests/darwin_arm64.json` from the auto-updater the script names, check the SHA-512, check `codesign` (Developer ID Google LLC, `EQHXZ8M8AV`, notarized), copy to `~/.local/bin/agy`. It updates itself in the background, so a later version can change the hooks under the driver.
+- **Hooks** live in `~/.gemini/config/hooks.json` (top-level key `chirograph`). Payloads are camelCase: the event is `hookEventName`, the session `conversationId`, the tool `toolCall.name` with `toolCall.args` (`Path`, `CommandLine`, `toolSummary`). The driver declares `event_field` and `tool_input` for this.
+- **`PreInvocation` fires before every model call;** `invocationNum` is 0 only for the user's prompt. A failed tool is a `PostToolUse` with a non-empty `error` (a rule's `nonempty`). `Stop` ends a turn (`terminationReason` `NO_TOOL_CALL`). `PostInvocation` is not installed: it adds nothing.
+- **Hooks run as children of the `agy` process,** so `pid` binds a pane to its session exactly. `agy` does not run Claude's hooks, so the driver has no `hook_env`.
+- **SessionStart context reaches the model** when printed as `{"injectSteps":[{"systemMessage":{"systemMessage":…}}]}` (the driver's `context_json`); plain text is ignored. Confirmed: the model quoted the `chirograph-open` path.
+- **No permission signal.** A permission prompt ("Run this command?", "⚑ 1 needs you") sends only `tool:pre`, so Chirograph shows the session as working when it is your move. The default mode is `auto`, which ran `rm` without asking: treat `agy` sessions as unsupervised, like Grok.
+- **Esc sends nothing,** at a permission prompt or mid-reply: no `Stop`, no `PostToolUse`. The session looks busy until the next prompt. `USER_CANCELED` is mapped but never seen.
+- **Family is per model, not per driver.** `modelName` is on every payload; `family: "google"` is wrong when a Claude model is chosen. Reading the family per session would change the event model and needs a ruling.
+- Headless (`agy -p`) auto-denies shell commands unless allowed in settings; each call carries about 12,000 tokens of system prompt.
+
 ## Hook and restore regression checks
 
 Run these from the repository root on macOS.
