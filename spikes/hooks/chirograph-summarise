@@ -4,7 +4,7 @@
 Turns the end of one session into three fields the rail shows: `topic` (what the session is about now),
 `summary` (what the agent concluded, produced or is asking) and `next` (your_move | your_pick | done).
 
-- Reads the transcript's tail as plain text only: the last message from Meheryar and the agent's last reply.
+- Reads the transcript's tail as plain text only: the user's last message and the agent's last reply.
   Never its structure, and never to work out state; state stays hook-only (D-020 as amended by D-049).
 - Asks the session's own agent, headless, on its existing login (D-022): a Claude session is summarised by
   Claude, a Codex session by Codex. Runs carry CHIROGRAPH_SUMMARY=1, which chirograph-hook ignores, so a
@@ -180,7 +180,7 @@ def project_of(cwd):
 
 
 def suggest_groups(project):
-    """Propose groups from topics (D-050): suggestions only, for Meheryar to confirm in the rail. Runs on topics
+    """Propose groups from topics (D-050): suggestions only, for the user to confirm in the rail. Runs on topics
     and summaries, never transcripts, and only when the project's set of topics has changed."""
     week_ago = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 7 * 86400))
     rows = []

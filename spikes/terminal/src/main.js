@@ -683,7 +683,7 @@ function saveWs(next) {
   wsData = next; render();
   invoke("save_workstreams", { data: next }).catch((e) => console.warn("workstreams not saved (restart the app if the backend is older):", e));
 }
-// One line, no control characters: it is typed into an agent's prompt (never sent: Meheryar presses Enter).
+// One line, no control characters: it is typed into an agent's prompt (never sent: the user presses Enter).
 const oneLine = (t, n = 400) => String(t || "").replace(/[\x00-\x1f\x7f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
 async function typeWhenReady(p, text) {
   // Agents draw a full-screen interface; type once it has printed and then been quiet for a moment (20 s cap).
@@ -698,7 +698,7 @@ function briefFor(src, how) {
   return oneLine(`Work independently on the same task as another ${agentName(agentOf(st))} session. Topic: ${topic}. The original ask: "${oneLine(st.title || st.asked || "", 300)}". Reach your own conclusion; don't assume the other session is right.`);
 }
 // "Second agent on this" (another agent) or "Continue in fresh session" (the same agent): a new session in the
-// same folder, with a brief typed into it for Meheryar to check and send. It joins the workstream once its
+// same folder, with a brief typed into it for the user to check and send. It joins the workstream once its
 // session id is known (some agents only start a session at the first prompt).
 async function spawnBeside(src, agent, how) {
   const projectName = tab, sid = sidOf(src); if (!sid) return;
@@ -708,7 +708,7 @@ async function spawnBeside(src, agent, how) {
   typeWhenReady(p, briefFor(src, how));
 }
 // Group suggestions from topics (D-050), written by chirograph-summarise to suggestions.json. Shown for
-// Meheryar to confirm; never filed on their own. "Not these" is remembered in workstreams.json.
+// the user to confirm; never filed on their own. "Not these" is remembered in workstreams.json.
 let suggestions = {}, sugAt = 0;
 const sugOpen = {};
 async function loadSuggestions() {

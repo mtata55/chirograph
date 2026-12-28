@@ -2,7 +2,7 @@
 //
 // Shape of ~/.chirograph/workstreams.json:
 //   { workstreams: [ { id, project, title, created, open, sessions: [ { sid, how, added } ] } ] }
-// A session with no entry is its own workstream: a plain row. Entries exist only for workstreams Meheryar made,
+// A session with no entry is its own workstream: a plain row. Entries exist only for workstreams the user made,
 // by grouping, adding a second agent or continuing in a fresh session. Nothing is filed by guessing.
 
 export const empty = () => ({ workstreams: [] });

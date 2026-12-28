@@ -70,3 +70,28 @@ class Hooks(unittest.TestCase):
         requests = [json.loads(p.read_text()) for p in self.root.glob("open-request-*.json")]
         self.assertEqual({Path(r["path"]).name for r in requests}, {"first", "second"})
         self.assertTrue(all(r["sids"] == ["example"] for r in requests))
+
+    def test_antigravity_payloads(self):
+        # Shapes recorded from agy 1.6.4 on 28 Dec 2026: camelCase fields, the event name in hookEventName, a
+        # failed tool marked by a non-empty `error` on PostToolUse, and PreInvocation before every model call.
+        def send(event, **fields):
+            payload = dict(conversationId="ag", cwd=str(self.root), hookEventName=event, lastUserInput="fix it", **fields)
+            return subprocess.run([sys.executable, HERE / "chirograph-hook", "--driver", "antigravity"],
+                                  input=json.dumps(payload), text=True, env=dict(self.env, TERM_PROGRAM="Chirograph"),
+                                  check=True, capture_output=True).stdout
+        read = dict(toolCall=dict(name="read_file", args=dict(Path=str(self.root / "a.txt"))))
+        out = send("SessionStart")
+        self.assertIn("Chirograph", json.loads(out)["injectSteps"][0]["systemMessage"]["systemMessage"])
+        send("PreInvocation", invocationNum=0)
+        send("PreInvocation", invocationNum=1)
+        send("PostToolUse", error="", **read)
+        send("PostToolUse", error="file does not exist", **read)
+        send("PostToolUse", error="", toolCall=dict(name="run_command", args=dict(CommandLine="ls x", toolSummary="List")))
+        send("Stop", terminationReason="USER_CANCELED")
+        send("Stop", terminationReason="NO_TOOL_CALL")
+        types = [e["type"] for e in self.events()]
+        self.assertEqual(types, ["session_start", "prompt", None, "tool:post", "tool:failed", "tool:post", "interrupt", "turn_end"])
+        events = self.events()
+        self.assertEqual(events[3]["detail"]["op"], "read")
+        self.assertEqual(events[5]["detail"]["command"], "ls x")
+        self.assertTrue(all(e["agent"] == "antigravity" and e["session_id"] == "ag" for e in events))

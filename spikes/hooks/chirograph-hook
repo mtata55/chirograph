@@ -56,14 +56,14 @@ def get(payload, path):
     return cur
 
 
-def field(payload, spec):
+def field(payload, spec, tool=None):
     """A driver field is a dotted path, a list of paths (first present wins), or a rule:
     {"path": ..., "regex": "...(capture)...", "when_tool": [...], "unless_tool": [...]}.
     Rules let a driver pull a value out of text (e.g. a file path from a patch) and keep a field off
-    for some tools (e.g. never log a patch body as if it were a shell command: D-014)."""
+    for some tools (e.g. never log a patch body as if it were a shell command: D-014). `tool` is the agent's
+    tool name, read through the driver's own `tool` field."""
     if not isinstance(spec, dict):
         return get(payload, spec)
-    tool = payload.get("tool_name")
     if "when_tool" in spec and tool not in spec["when_tool"]:
         return None
     if "unless_tool" in spec and tool in spec["unless_tool"]:
@@ -80,10 +80,21 @@ def field(payload, spec):
 
 
 def canonical(driver, native, payload):
+    """A rule is a canonical type, or {"by": <dotted path>, "values": {...}, "nonempty": ..., "default": ...}:
+    the type follows a payload value, compared as text (so a number 0 matches "0"); a listed null means "not an
+    event"; `nonempty` is the type when the value isn't listed but is set and not empty (Antigravity marks a
+    failed tool by a non-empty `error` on PostToolUse); otherwise `default`."""
     rule = driver["hooks"]["events"].get(native)
-    if isinstance(rule, dict):   # by a payload value; a listed null means "not an event", else `default`
-        return rule.get("values", {}).get(payload.get(rule.get("by")), rule.get("default"))
-    return rule
+    if not isinstance(rule, dict):
+        return rule
+    v = get(payload, rule.get("by", ""))
+    values = rule.get("values", {})
+    key = v if isinstance(v, str) else json.dumps(v)
+    if key in values:
+        return values[key]
+    if "nonempty" in rule and v not in (None, False, "", [], {}):
+        return rule["nonempty"]
+    return rule.get("default")
 
 
 def agent_pid(names):
@@ -168,8 +179,9 @@ def main():
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
     F = driver["hooks"]["fields"]
-    f = lambda key: field(payload, F[key]) if key in F else None
-    native = payload.get("hook_event_name") or "unknown"
+    tool_name = get(payload, F.get("tool", "tool_name"))
+    f = lambda key: field(payload, F[key], tool_name) if key in F else None
+    native = get(payload, driver["hooks"].get("event_field", "hook_event_name")) or "unknown"
     ctype = canonical(driver, native, payload)
 
     if ctype == "session_start":
@@ -205,7 +217,7 @@ def main():
         detail["op"] = "edit" if tool in kinds.get("edit", []) else "read" if tool in kinds.get("read", []) else None
     # A tool the driver can't describe (no command, path or url came out of it): log the SHAPE of its input,
     # field names and value types, never values, so a driver can be written from real calls (D-028).
-    ti = payload.get("tool_input")
+    ti = get(payload, F.get("tool_input", "tool_input"))
     if tool is not None and isinstance(ti, dict) and not any(detail.get(k) for k in ("command", "path", "url", "query")):
         def shape(v):
             if isinstance(v, dict): return {k: shape(x) for k, x in list(v.items())[:20]}
@@ -237,9 +249,11 @@ def main():
         except OSError:
             pass
 
-    # SessionStart context (documented hook stdout), only for sessions inside Chirograph.
+    # SessionStart context (documented hook stdout). Most agents take plain text; a driver whose agent wants JSON
+    # names a template (`hooks.context_json`) in which the string "{text}" stands for the whole context.
+    context = []
     if ctype == "session_start" and os.environ.get("TERM_PROGRAM") == "Chirograph":
-        print("This session runs inside Chirograph, a desktop app that shows this terminal beside a file viewer. "
+        context.append("This session runs inside Chirograph, a desktop app that shows this terminal beside a file viewer. "
               "When the user asks you to open, show or pull up a file for them to read (a memo, a plan, a doc), run: "
               f"{os.path.expanduser('~')}/Code/chirograph/spikes/hooks/chirograph-open <path> . It opens the file in the "
               "viewer next to this session. Don't use `open` or `code` for that unless the user asks for VS Code or another app. "
@@ -251,7 +265,16 @@ def main():
         root = subprocess.run(["git", "-C", event["cwd"], "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip() or event["cwd"]
         st = os.path.join(root, "STATE.md")
         if os.path.isfile(st):
-            print("Current project state (STATE.md):\n" + open(st, encoding="utf-8").read()[:6000])
+            context.append("Current project state (STATE.md):\n" + open(st, encoding="utf-8").read()[:6000])
+    if context:
+        text = "\n\n".join(context)
+        template = driver["hooks"].get("context_json")
+        if template is None:
+            print(text)
+        else:
+            fill = lambda v: text if v == "{text}" else {k: fill(x) for k, x in v.items()} if isinstance(v, dict) \
+                else [fill(x) for x in v] if isinstance(v, list) else v
+            print(json.dumps(fill(template)))
 
 
 def describe(detail, past):
@@ -324,13 +347,13 @@ def turn_note(turn, ctype, detail):
 FILLER = re.compile(r"^\s*(y(es|ep|eah)?|ok(ay)?|sure|go( ahead)?|do (it|that)|continue|proceed|thanks?( you)?|ty|cool|great|nice|fine|approved?|lgtm|next)\b[\s.!]*$", re.I)
 
 
-# Text that arrives through the prompt hook but isn't Meheryar's: background-task notices, subagent hand-backs,
+# Text that arrives through the prompt hook but isn't the user's: background-task notices, subagent hand-backs,
 # messages from other sessions.
 INJECTED = re.compile(r"^\s*(<|\[Subagent|From Claude\b|From (a |another )?(session|agent)\b)", re.I)
 
 
 def substantive(prompt):
-    """Meheryar's own words that say what the work was about: not "go ahead", not an injected message."""
+    """The user's own words that say what the work was about: not "go ahead", not an injected message."""
     return (isinstance(prompt, str) and len(prompt.split()) >= 4 and not FILLER.match(prompt)
             and not INJECTED.match(prompt))
 
@@ -338,7 +361,7 @@ def substantive(prompt):
 def turn_summary(t, asked=None):
     """One line for the rail: what the turn produced, most consequential first (D-048). Commits, edits and files
     shown are outcomes. A turn without them answered a question, and the hooks never see the answer, so the
-    line names the question: Meheryar's last substantive prompt."""
+    line names the question: the user's last substantive prompt."""
     t = t or {}
     edits = t.get("edits") or []
     files = ", ".join(edits[:3]) + (f" +{len(edits) - 3}" if len(edits) > 3 else "")
