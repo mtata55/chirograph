@@ -6,6 +6,18 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 
 drop_dir() { echo "${CHIROGRAPH_DROP:-/tmp/chirograph-$UID}"; }   # where requests go and answers come back
 
+new_token() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16; }
+
+await_answer() {   # await_answer <token> <seconds>: prints the app's answer (JSON), or nothing if none came
+  local f n
+  f="$(drop_dir)/reply-$1.json"
+  for ((n = 0; n < $2 * 10; n++)); do
+    if [ -f "$f" ]; then cat "$f"; rm -f "$f"; return 0; fi
+    sleep 0.1
+  done
+  return 1
+}
+
 send_request() {   # send_request <name> <json object>
   local dir pids=("$PPID") sids=() p=$PPID v ts
   dir=$(drop_dir)

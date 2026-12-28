@@ -1,7 +1,7 @@
 #!/bin/bash
 # chirograph-run <command> — type a command into a terminal beside the calling agent session, for
 # the user to read and run themselves. Never presses Enter: nothing executes without their keypress (D-026).
-# Writes a request the app polls for; the app finds the session by our ancestor PIDs or session id (request.sh).
+# Writes a request the app polls for and reports its answer; the app finds the session by our ancestor PIDs or session id (request.sh).
 set -e
 [ "$TERM_PROGRAM" = "Chirograph" ] || { echo "not running inside Chirograph: show the user the command instead" >&2; exit 3; }
 cmd="$*"
@@ -11,6 +11,17 @@ if [[ "$cmd" == *[[:cntrl:]]* ]]; then
   echo "refused: the command contains a newline or control character. Send a single line." >&2; exit 2
 fi
 . "$(dirname "${BASH_SOURCE[0]}")/request.sh"
-send_request run-request "$(/usr/bin/jq -n --arg cmd "$cmd" --arg cwd "$(pwd -P)" '{cmd: $cmd, cwd: $cwd}')" \
+token=$(new_token)
+send_request run-request "$(/usr/bin/jq -n --arg cmd "$cmd" --arg cwd "$(pwd -P)" --arg reply "$token" '{cmd: $cmd, cwd: $cwd, reply: $reply}')" \
   || { echo "failed: the request didn't reach Chirograph. Show the user the command instead." >&2; exit 4; }
-echo "Typed into a terminal beside this session in Chirograph, not run. Tell the user to check it and press Enter there."
+# The app answers once the command is typed (it waits up to 5 s for the new terminal's prompt) or refused.
+if ! reply=$(await_answer "$token" 10); then
+  echo "Sent, but Chirograph didn't confirm within 10 s: it may not be running, or it predates confirmations and needs a relaunch."
+  echo "Don't tell the user it's typed anywhere. Show them the command to run themselves: $cmd"
+  exit 0
+fi
+case "$(/usr/bin/jq -r '.where // "refused"' <<<"$reply")" in
+  beside) echo "Typed into a terminal beside this session in Chirograph, not run. Tell the user to check it and press Enter there." ;;
+  tab)    echo "Typed into a terminal in Chirograph's $(/usr/bin/jq -r '.project // "current"' <<<"$reply") tab (this session isn't one of its panes), not run. Tell the user where, and to check it and press Enter." ;;
+  *)      echo "Not typed: Chirograph refused it ($(/usr/bin/jq -r '.reason // "no reason given"' <<<"$reply")). Show the user the command instead: $cmd" >&2; exit 3 ;;
+esac

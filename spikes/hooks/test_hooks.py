@@ -149,3 +149,38 @@ class Hooks(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
         self.assertIn("didn't confirm", r.stdout)
         self.assertNotIn("Shown", r.stdout)
+
+    def test_ruling_gate(self):
+        import importlib.machinery, importlib.util
+        loader = importlib.machinery.SourceFileLoader("ruling_gate", str(HERE / "ruling-gate"))
+        spec = importlib.util.spec_from_loader("ruling_gate", loader)
+        gate = importlib.util.module_from_spec(spec); loader.exec_module(gate)
+        decisions = ("## D-001 · 2026-12-01 · in force\nRuled: AGENTS.md gains a rule.\n\n"
+                     "## D-002 · 2026-12-02 · in force\nRuled: something else.\n\n"
+                     "## D-003 · 2026-12-03 · superseded by D-004\nRuled: AGENTS.md loses a rule.\n")
+        self.assertIsNone(gate.verdict("Change\n\nImplements: D-001\n", decisions))
+        self.assertIn("no `Implements", gate.verdict("Change AGENTS.md\n", decisions))
+        self.assertIn("D-002", gate.verdict("x\n\nImplements: D-002\n", decisions))      # doesn't mention AGENTS.md
+        self.assertIn("D-003", gate.verdict("x\n\nImplements: D-003\n", decisions))      # not in force
+        self.assertIn("D-009", gate.verdict("x\n\nImplements: D-009\n", decisions))      # doesn't exist
+        self.assertIsNone(gate.verdict("x\n\nImplements: D-001\n", decisions, "2026-12-01"))   # same day: allowed
+        self.assertIn("D-001", gate.verdict("x\n\nImplements: D-001\n", decisions, "2026-12-05"))  # older than the file
+
+    def test_run_reports_what_happened(self):
+        env = dict(self.env, TERM_PROGRAM="Chirograph")
+        def app(answer):
+            for _ in range(50):
+                reqs = list(self.root.glob("run-request-*.json"))
+                if reqs:
+                    body = json.loads(reqs[0].read_text()); reqs[0].unlink()
+                    self.assertEqual(body["cmd"], "agy login")
+                    (self.root / f"reply-{body['reply']}.json").write_text(json.dumps(answer))
+                    return
+                time.sleep(0.05)
+        for answer, code, text in [({"where": "beside"}, 0, "beside this session"),
+                                   ({"where": "refused", "reason": "no project"}, 3, "refused it (no project)")]:
+            with concurrent.futures.ThreadPoolExecutor(1) as pool:
+                pool.submit(app, answer)
+                r = subprocess.run([HERE / "chirograph-run", "agy login"], env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, code)
+            self.assertIn(text, r.stdout + r.stderr)

@@ -41,22 +41,16 @@ if [ -f "$projects" ] && [ -z "$(root_of "$f")" ]; then
   f="$copy"
 fi
 
-token=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16)
+token=$(new_token)
 send_request open-request "$(/usr/bin/jq -n --arg path "$f" --arg reply "$token" '{path: $path, reply: $reply}')" \
   || { echo "failed: the request didn't reach Chirograph. Give the user the path instead." >&2; exit 4; }
 
 # The app polls about once a second and answers each request it handles.
-answer="$(drop_dir)/reply-$token.json"
-for _ in $(seq 1 30); do
-  [ -f "$answer" ] && break
-  sleep 0.1
-done
-if [ ! -f "$answer" ]; then
+if ! reply=$(await_answer "$token" 3); then
   echo "Sent, but Chirograph didn't confirm within 3 s: it may not be running, or it predates confirmations and needs a relaunch."
   echo "Don't tell the user it's on screen. Give them the path: $f"
   exit 0
 fi
-reply=$(cat "$answer"); rm -f "$answer"
 case "$(/usr/bin/jq -r '.where // "refused"' <<<"$reply")" in
   beside) echo "Shown in Chirograph beside this session: $f" ;;
   tab)    echo "Shown in Chirograph's viewer, in the $(/usr/bin/jq -r '.project // "current"' <<<"$reply") tab (this session isn't one of its panes): $f" ;;
