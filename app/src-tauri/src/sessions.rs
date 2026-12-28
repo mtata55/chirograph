@@ -110,7 +110,7 @@ pub(crate) fn chrono_like(ms: i64) -> String {
 
 /// End a Claude session running elsewhere so it can be resumed here.
 /// Only signals a PID whose Claude session file names exactly this session id.
-#[tauri::command]
+#[tauri::command(async)]   // waits up to 5 s for the session to exit: never on the main thread
 pub(crate) fn end_external(pid: i64, session_id: String) -> Result<(), String> {
     let home = std::env::var("HOME").unwrap_or_default();
     if !pid_alive(pid) { return Err("no live session".into()) }

@@ -143,7 +143,10 @@ Run these from the repository root on macOS.
 python3 -B -m unittest discover -s hooks
 node --test app/src/*.test.js
 (cd app/src-tauri && cargo test)
+(cd app && npm run smoke)
 ```
+
+`npm run smoke` loads the real page in headless Chrome against a stand-in backend (synthetic data, plus this machine's projects, sessions and tmux panes when present) and fails on any uncaught error or if start-up doesn't reach attaching terminals and polling requests. Run it before any change to `app/src` lands in a running app: interface edits hot-reload, so a page that fails to load blanks the window. It is the check that catches load-order and missing-import errors the build and type checks miss.
 
 The hook tests use temporary state directories. The Rust lifecycle test uses the separate `chirograph-tests` tmux server. The ignored Overview diagnostic reads the real project list.
 

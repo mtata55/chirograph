@@ -100,7 +100,9 @@ pub(crate) async fn add_project() -> Result<Option<serde_json::Value>, String> {
     let start = if start.is_dir() { start } else { std::path::PathBuf::from(&home) };
     let script = format!(r#"POSIX path of (choose folder with prompt "Add a folder to Chirograph as a project" default location (POSIX file "{}"))"#,
         start.to_string_lossy().replace('\\', "").replace('"', ""));
-    let out = std::process::Command::new("/usr/bin/osascript").args(["-e", &script]).output().map_err(|e| e.to_string())?;
+    // The folder dialog blocks until the user answers, so it waits on a blocking thread, not the async runtime.
+    let out = tauri::async_runtime::spawn_blocking(move || std::process::Command::new("/usr/bin/osascript").args(["-e", &script]).output())
+        .await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
     if !out.status.success() { return Ok(None) }   // cancelled (error -128) or no dialog
     let picked = String::from_utf8_lossy(&out.stdout).trim().trim_end_matches('/').to_string();
     if picked.is_empty() { return Ok(None) }

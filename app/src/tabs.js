@@ -3,7 +3,7 @@ import { agentOf } from "./sessions.js";
 import { invoke } from "@tauri-apps/api/core";
 import { setGpu } from "./gpu.js";
 import { fileSets, termDriver } from "./files.js";
-import { $, caps, esc, isAgent, panes, projectOf, projects, render, selMap, setAddErr, setMenuMode, setTab, statuses, tab, titleOf } from "./main.js";
+import { caps, esc, isAgent, panes, projectOf, projects, render, selMap, setAddErr, setMenuMode, setTab, statuses, tab, titleOf } from "./main.js";
 import { newSession } from "./terminals.js";
 
 // ---------- undo close (⌘⇧T), after Rex's client.undo_close ----------

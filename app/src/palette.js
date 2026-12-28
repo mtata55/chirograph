@@ -4,7 +4,7 @@ import { sessionMatch, agentOf, folders, sessionWho } from "./sessions.js";
 import { invoke } from "@tauri-apps/api/core";
 import { fileKey, fileSets, loadTouched, openFile, ownerOf, selectedItem, touchedCache } from "./files.js";
 import { actionText, isStopped, touchTs } from "./health.js";
-import { $, agentName, agentTag, caps, defaultAgent, esc, items, projectOf, projects, render, selMap, setTab, statuses, tab, titleOf, waitText } from "./main.js";
+import { agentName, agentTag, caps, defaultAgent, esc, items, projectOf, projects, render, selMap, setTab, statuses, tab, titleOf, waitText } from "./main.js";
 import { setArchived } from "./tabs.js";
 import { newSession } from "./terminals.js";
 

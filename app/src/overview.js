@@ -1,7 +1,7 @@
 // Overview (D-030..D-033): areas, then projects.
 import { setHTML } from "./refresh.js";
 import { invoke } from "@tauri-apps/api/core";
-import { $, esc, items, mine, projects, render } from "./main.js";
+import { $, esc, items, mine, render } from "./main.js";
 import { visible } from "./tabs.js";
 
 // ---------- overview (D-030..D-033): areas, then projects; facts from git and the event log ----------

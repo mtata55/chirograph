@@ -1,10 +1,10 @@
 // Files: the rail tree, the viewer (text and rich files) and the side panel.
-import { ago, age, setHTML } from "./refresh.js";
+import { age, setHTML } from "./refresh.js";
 import { folders, locate } from "./sessions.js";
 import { invoke } from "@tauri-apps/api/core";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
-import { $, drivers, esc, isAgent, items, panes, projects, render, selMap, setMenuMode, setTab, setViewer, tab } from "./main.js";
+import { $, drivers, esc, isAgent, items, panes, projects, render, selMap, setMenuMode, setTab, setViewer, tab, viewer } from "./main.js";
 import { swOpen } from "./palette.js";
 import { newSession } from "./terminals.js";
 
@@ -225,21 +225,12 @@ export function openAbsolute(path, asker = null) {
   openFile(here, rel, root);
   return { where: "tab", project: here.name };
 }
-// The pane a request came from: by its ancestor pids, else by session id (a sandbox can hide the pids).
-export function senderOf(r) {
-  const live = [...panes.values()].filter((x) => !x.exited), has = (a, v) => Array.isArray(a) && !!v && a.includes(v);
-  return live.find((x) => has(r.pids, x.pid)) || live.find((x) => has(r.sids, x.sid)) || null;
-}
-// The agent session a request came from. A side terminal counts as the session it sits beside.
-export function askerOf(r) {
-  const p = senderOf(r);
-  return !p || isAgent(p.agent) ? p || null : [...panes.values()].find((x) => isAgent(x.agent) && x.id != null && x.id === p.owner) || null;
-}
-// Requests from `chirograph-run <cmd>` (D-026): an agent asks the user to run a command. It's typed into a new
-// terminal beside the asking session, never with Enter. A new terminal each time, so the text can't land in
-// whatever program an existing terminal is running.
-
-export const SAFE_CMD = /^[^\x00-\x1f\x7f]{1,2000}$/;
+// Live refresh: re-read when the open file changes on disk (e.g. an agent edits the memo you're reading).
+setInterval(async () => {
+  const project = projects.find((p) => p.name === tab); const file = project && fileFor(project.name);
+  if (!file || viewer.key !== fileKey(file)) return;
+  try { const m = await invoke("fs_mtime", { root: file.root, rel: file.rel }); if (m !== viewer.mtime) loadViewer(project, false); } catch {}
+}, 2000);
 // ---------- side panel: the file viewer plus plain terminals (D-019: a driver with no capabilities) ----------
 // A terminal belongs to the session it was opened beside (owner = that session's PTY id, stable across page
 // reloads) and starts in that session's folder. Opened from the project summary, it belongs to the project.

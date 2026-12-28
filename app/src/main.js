@@ -1,26 +1,21 @@
-import { sessionKey, nextTransition, stopped, H72, HOT_SECS, STOP_HOT, START_MS, millis, secs, ago, age, setHTML, refreshAges } from "./refresh.js";
-import { sessionMatch, agentOf, folders, locate, reconcile, restoreAction, sessionWho, snapshot, stepSession } from "./sessions.js";
+import { sessionKey, nextTransition, STOP_HOT, START_MS, secs, ago, age, setHTML, refreshAges } from "./refresh.js";
+import { agentOf, locate, reconcile, restoreAction, sessionWho, snapshot } from "./sessions.js";
 import { empty as wsEmpty, wsOf, addSessions, removeSession, setOpen as wsSetOpen, units as wsUnits, folderState, startedAt as wsStarted } from "./workstreams.js";
 // Chirograph spike shell, laid out per the design board (Tabs.dc.html):
 // top tabs = "Your move" + one tab per project; inside a project, a rail of its sessions,
 // the selected session's real terminal in the centre. No persistence, no workstream model (Phase 1).
-import { invoke, Channel } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import "@xterm/xterm/css/xterm.css";
-import { Terminal } from "@xterm/xterm";
-import { FitAddon } from "@xterm/addon-fit";
 import { setGpu } from "./gpu.js";
-import { Unicode11Addon } from "@xterm/addon-unicode11";
-import { WebLinksAddon } from "@xterm/addon-web-links";
-import { marked } from "marked";
-import DOMPurify from "dompurify";
 import { applyHtmlZoom, closeFile, fileFor, fileKey, fileSets, filesRail, htmlPage, htmlScripts, htmlZoom, loadViewer, openAbsolute, openDirs, openFile, openTerminal, openViewer, ownerOf, railMode, selectedItem, side, sideState, termDriver, termsHere, toggleTerminal } from "./files.js";
-import { NEXT_LBL, actionText, cycleSession, cycleTab, freshSummary, health, healthMark, inTextField, isSessionStep, isStopped, projState, stopMark, touchTs, workMark } from "./health.js";
+import { actionText, cycleSession, cycleTab, endedFor, freshSummary, health, healthMark, inTextField, isSessionStep, isStopped, NEXT_LBL, projState, stopMark, touchTs, workMark } from "./health.js";
 import { brokenFloors, loadOverview, ov, renderOverview } from "./overview.js";
 import { sw, swClose, swOpen } from "./palette.js";
 import { addProject, closePane, isArchived, moveHere, ob, onboardCard, rememberClosed, rememberPane, saveOnboard, setArchived, undoClose, visible } from "./tabs.js";
 import { newSession } from "./terminals.js";
-import { endedFor, joinPendingWorkstreams, loadSuggestions, pollRequests, saveWs, sidOf, spawnBeside, sugKey, sugOpen, suggestionsFor } from "./ws-ui.js";
+import { joinPendingWorkstreams, loadSuggestions, saveWs, sidOf, spawnBeside, suggestionsFor, sugKey, sugOpen } from "./ws-ui.js";
+import { pollRequests } from "./requests.js";
 
 // Links in terminal output open in the default browser (Rust side allows http/https/mailto/file only).
 // file:// links to something inside a project open in Chirograph's viewer; everything else goes out.
