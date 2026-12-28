@@ -256,9 +256,7 @@ def main():
         context.append("This session runs inside Chirograph, a desktop app that shows this terminal beside a file viewer. "
               "When the user asks you to open, show or pull up a file for them to read (a memo, a plan, a doc), run: "
               f"{os.path.expanduser('~')}/Code/chirograph/spikes/hooks/chirograph-open <path> . It opens the file in the "
-              "viewer next to this session. The viewer only shows files inside the project folder, so write anything meant "
-              "for it there (a throwaway preview goes in the project's .chirograph/ folder), never in /tmp or a scratchpad. "
-              "Don't use `open` or `code` for that unless the user asks for VS Code or another app. "
+              "viewer next to this session. Don't use `open` or `code` for that unless the user asks for VS Code or another app. "
               "When the user must run a command themselves (a login, sudo, anything you can't or shouldn't run), run: "
               f"{os.path.expanduser('~')}/Code/chirograph/spikes/hooks/chirograph-run '<one-line command>' . It types the command "
               "into a terminal beside this session without running it; the user checks it and presses Enter. Also say in your reply what it does.")

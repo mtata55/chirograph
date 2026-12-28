@@ -104,11 +104,27 @@ class Hooks(unittest.TestCase):
         outside, inside = self.root / "outside.html", project / "inside.html"
         outside.touch(); inside.touch()
         run = lambda p: subprocess.run([HERE / "chirograph-open", p], env=self.env, capture_output=True, text=True)
-        # Outside every project folder: refused before any request is sent.
+        # Outside every project, and so is the caller: refused before any request is sent.
         r = run(outside)
         self.assertEqual(r.returncode, 3)
         self.assertIn("outside Chirograph's project folders", r.stderr)
         self.assertEqual(list(self.root.glob("open-request-*.json")), [])
+
+        # Outside every project, called from inside one: copied into its .chirograph/ (git-ignored when created
+        # here), a different file of the same name never overwritten, and the copy is what gets requested.
+        outside.write_text("one")
+        r = subprocess.run([HERE / "chirograph-open", outside], env=self.env, capture_output=True, text=True, cwd=project)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((project / ".chirograph/outside.html").read_text(), "one")
+        self.assertEqual((project / ".chirograph/.gitignore").read_text(), "*\n")
+        req, = self.root.glob("open-request-*.json")
+        self.assertEqual(json.loads(req.read_text())["path"], str((project / ".chirograph/outside.html").resolve()))
+        req.unlink()
+        outside.write_text("two")
+        subprocess.run([HERE / "chirograph-open", outside], env=self.env, capture_output=True, cwd=project)
+        self.assertEqual((project / ".chirograph/outside-2.html").read_text(), "two")
+        self.assertEqual((project / ".chirograph/outside.html").read_text(), "one")
+        for req in self.root.glob("open-request-*.json"): req.unlink()
 
         # The app answers: the script reports where the file went.
         def app(answer):
