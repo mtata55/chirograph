@@ -1,0 +1,22 @@
+[package]
+name = "chirograph-helper"
+version = "0.1.0"
+edition = "2021"
+description = "Chirograph's one compiled helper (D-052): the agent hook, open, run, statusline, install. No Python, jq or git."
+license = "MIT"
+
+[[bin]]
+name = "chirograph"
+path = "src/main.rs"
+
+[dependencies]
+# preserve_order: written files keep the key order the Python hook wrote, so the two can be compared byte for byte
+serde_json = { version = "1", features = ["preserve_order"] }
+regex = "1"
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

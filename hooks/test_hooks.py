@@ -9,6 +9,9 @@ import time
 import unittest
 
 HERE = Path(__file__).resolve().parent
+# The hook under test: the Python script, or the compiled helper with CHIROGRAPH_TEST_HELPER=1 (D-052).
+HOOK = ([str(HERE / "target" / "release" / "chirograph"), "hook"] if os.environ.get("CHIROGRAPH_TEST_HELPER")
+        else [sys.executable, str(HERE / "chirograph-hook")])
 
 
 class Hooks(unittest.TestCase):
@@ -21,7 +24,7 @@ class Hooks(unittest.TestCase):
 
     def send(self, event, **fields):
         payload = dict(session_id="example", cwd=str(self.root), hook_event_name=event, **fields)
-        subprocess.run([sys.executable, HERE / "chirograph-hook", "--driver", "codex"],
+        subprocess.run(HOOK + ["--driver", "codex"],
                        input=json.dumps(payload), text=True, env=self.env, check=True)
 
     def events(self):
@@ -77,7 +80,7 @@ class Hooks(unittest.TestCase):
         # failed tool marked by a non-empty `error` on PostToolUse, and PreInvocation before every model call.
         def send(event, **fields):
             payload = dict(conversationId="ag", cwd=str(self.root), hookEventName=event, lastUserInput="fix it", **fields)
-            return subprocess.run([sys.executable, HERE / "chirograph-hook", "--driver", "antigravity"],
+            return subprocess.run(HOOK + ["--driver", "antigravity"],
                                   input=json.dumps(payload), text=True, env=dict(self.env, TERM_PROGRAM="Chirograph"),
                                   check=True, capture_output=True).stdout
         read = dict(toolCall=dict(name="read_file", args=dict(Path=str(self.root / "a.txt"))))

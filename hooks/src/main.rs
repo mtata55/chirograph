@@ -1,0 +1,34 @@
+//! `chirograph`: Chirograph's one compiled helper (D-052). Needs nothing installed: no Python, jq or git.
+//!
+//!   chirograph hook --driver <name>    an agent's hook: native payload on stdin (port of chirograph-hook)
+//!   chirograph open <file>             show a file in Chirograph's viewer beside the calling session
+//!   chirograph run <command>           type a command into a terminal beside the session, unsent
+//!   chirograph statusline [--then cmd] Claude Code's status line: records context use, prints it
+//!   chirograph install [--check|--write]  write every agent's hook configuration from its driver
+//!
+//! Every subcommand that an agent calls must never fail the agent: it exits 0 whatever happens.
+
+mod hook;
+mod install;
+mod paths;
+mod py;
+mod request;
+mod statusline;
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // A panic must never surface in an agent's session: no message, exit 0 (as the Python hook's bare except).
+    std::panic::set_hook(Box::new(|_| {}));
+    let code = match args.first().map(String::as_str) {
+        Some("hook") => { let _ = std::panic::catch_unwind(|| hook::run(&args[1..])); 0 }
+        Some("statusline") => std::panic::catch_unwind(|| statusline::run(&args[1..])).unwrap_or(0),
+        Some("open") => request::open(&args[1..]),
+        Some("run") => request::run(&args[1..]),
+        Some("install") => install::run(&args[1..]),
+        _ => {
+            eprintln!("usage: chirograph hook --driver <name> | open <file> | run <command> | statusline [--then <command>] | install [--check | --write]");
+            2
+        }
+    };
+    std::process::exit(code);
+}

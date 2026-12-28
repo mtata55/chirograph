@@ -330,9 +330,9 @@ def turn_note(turn, ctype, detail):
             m = re.search(r"-m\s+(\"([^\"]+)\"|'([^']+)')", first)
             subj = (m.group(2) or m.group(3)) if m else (rest.strip().splitlines()[0] if ("-F -" in first or "<<" in first) and rest.strip() else None)
             if subj: t["commit"] = subj.strip()[:70]
-        elif re.search(r"(?:^|[\s;&|/])chirograph-open\s", first) and not re.match(r"^\s*(grep|rg|ls|cat|sed|head|tail|echo)\b", first):
-            # only when chirograph-open is the program being run, not a word inside a grep pattern
-            arg = re.split(r"chirograph-open\s+", first, 1)[1].split()
+        elif re.search(r"(?:^|[\s;&|/])chirograph(?:-open| open)\s", first) and not re.match(r"^\s*(grep|rg|ls|cat|sed|head|tail|echo)\b", first):
+            # only when chirograph-open (or the helper's `chirograph open`) is the program being run, not a word in a grep
+            arg = re.split(r"chirograph(?:-open| open)\s+", first, 1)[1].split()
             if arg: t["shown"] = os.path.basename(arg[0].strip("\"'").rstrip("/"))
         else: t["runs"] = t.get("runs", 0) + 1
     # a web search, not an agent looking up its own tools ("select:..." is Claude's tool search)
