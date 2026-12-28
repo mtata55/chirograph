@@ -1,0 +1,56 @@
+#!/usr/bin/python3 -I
+"""commit-msg gate: AGENTS.md changes only under a ruling (AGENTS.md, "How this repo's files work").
+
+  ruling-gate <commit message file>      (run from the repository, as git's commit-msg hook)
+
+A commit that changes the root AGENTS.md must carry `Implements: D-NNN`, naming a ruling in DECISIONS.md that is
+in force, mentions AGENTS.md, and is dated no earlier than the last commit that changed AGENTS.md (an older ruling
+was made about an older file, so it can't license a new edit). Agents may propose changes to AGENTS.md; this is what stops one landing without
+the maintainer's ruling. In a clone without DECISIONS.md (D-041: the notes live in the maintainer's home) the gate
+can't check, so it lets the commit through.
+"""
+import os, re, subprocess, sys
+
+
+def entry(decisions, did):
+    """The text of one ruling: its heading line through the line before the next ruling."""
+    m = re.search(r"^## " + re.escape(did) + r"\b.*?(?=^## D-\d{3}\b|\Z)", decisions, re.M | re.S)
+    return m.group(0) if m else None
+
+
+def verdict(msg, decisions, last_change=""):
+    """None if the commit may land, else the reason it may not. `last_change`: YYYY-MM-DD of the last commit that
+    changed AGENTS.md, or "" if there is none."""
+    cited = re.findall(r"^Implements:\s*(D-\d{3})\s*$", msg, re.M)
+    if not cited:
+        return "it changes AGENTS.md but carries no `Implements: D-NNN` trailer"
+    for did in cited:
+        text = entry(decisions, did)
+        head = text.splitlines()[0] if text else ""
+        date = (re.search(r"\d{4}-\d{2}-\d{2}", head) or [""])[0]
+        if text and "in force" in head and "AGENTS.md" in text and date >= last_change:
+            return None
+    return (f"none of {', '.join(cited)} is a ruling in force that mentions AGENTS.md and is dated on or after its "
+            f"last change ({last_change or 'none'})")
+
+
+def main():
+    root = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
+    staged = subprocess.run(["git", "diff", "--cached", "--name-only"], capture_output=True, text=True, cwd=root).stdout.split("\n")
+    if "AGENTS.md" not in staged:
+        return 0
+    try:
+        decisions = open(os.path.join(root, "DECISIONS.md"), encoding="utf-8").read()
+    except OSError:
+        return 0
+    last = subprocess.run(["git", "log", "-1", "--format=%cs", "--", "AGENTS.md"], capture_output=True, text=True, cwd=root).stdout.strip()
+    reason = verdict(open(sys.argv[1], encoding="utf-8").read(), decisions, last)
+    if reason is None:
+        return 0
+    print(f"Commit blocked: {reason}. AGENTS.md changes land only after a ruling in DECISIONS.md cites them; "
+          "propose the change to the maintainer instead.", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
