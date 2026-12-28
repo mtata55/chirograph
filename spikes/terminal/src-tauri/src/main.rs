@@ -430,6 +430,11 @@ fn take_requests(since: u64) -> Result<Vec<serde_json::Value>, String> {
     requests::pending(since)
 }
 
+#[tauri::command]
+fn answer_request(token: String, answer: serde_json::Value) -> Result<(), String> {
+    requests::answer(&token, &answer)
+}
+
 /// List file names (not contents) in a folder under ~/.chirograph, same path rules.
 #[tauri::command]
 fn list_dir(rel: String) -> Result<Vec<String>, String> {
@@ -1100,7 +1105,7 @@ fn main() {
             if let Some(choice) = event.id().as_ref().strip_prefix("appearance:") { let _ = app.emit("appearance", choice.to_string()); }
             if let Some(n) = event.id().as_ref().strip_prefix("find:").and_then(|n| n.parse::<isize>().ok()) { text_finder(app, n); }
         })
-        .invoke_handler(tauri::generate_handler![default_cwd, projects, add_project, set_appearance, fs_stat, fs_walk, set_project_meta, tmux_titles, sessions, search_prompts, drivers, tmux_sessions, tmux_set_meta, fs_list, fs_read, fs_mtime, touched_files, overview, open_in_editor, read_json, take_requests, list_dir, set_archived, end_external, open_external, load_open, save_open, load_workstreams, save_workstreams, pty_spawn, pty_list, pty_attach, pty_forget, pty_write, pty_resize, pty_kill])
+        .invoke_handler(tauri::generate_handler![default_cwd, projects, add_project, set_appearance, fs_stat, fs_walk, set_project_meta, tmux_titles, sessions, search_prompts, drivers, tmux_sessions, tmux_set_meta, fs_list, fs_read, fs_mtime, touched_files, overview, open_in_editor, read_json, take_requests, answer_request, list_dir, set_archived, end_external, open_external, load_open, save_open, load_workstreams, save_workstreams, pty_spawn, pty_list, pty_attach, pty_forget, pty_write, pty_resize, pty_kill])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

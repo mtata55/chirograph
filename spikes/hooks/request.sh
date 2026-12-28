@@ -4,8 +4,11 @@
 # its process ancestors, plus its session id (`session_env` in the driver) for when `ps` is refused.
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 
+drop_dir() { echo "${CHIROGRAPH_DROP:-/tmp/chirograph-$UID}"; }   # where requests go and answers come back
+
 send_request() {   # send_request <name> <json object>
-  local dir="${CHIROGRAPH_DROP:-/tmp/chirograph-$UID}" pids=("$PPID") sids=() p=$PPID v ts
+  local dir pids=("$PPID") sids=() p=$PPID v ts
+  dir=$(drop_dir)
   mkdir -p -m 700 "$dir" || return 1
   # /tmp is shared: use the folder only if it's really ours.
   if [ -L "$dir" ] || [ ! -O "$dir" ]; then echo "refused: $dir isn't owned by you" >&2; return 1; fi

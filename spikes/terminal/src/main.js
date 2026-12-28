@@ -657,12 +657,12 @@ function openAbsolute(path, asker = null) {
   if (asker) {
     addFile("pane:" + asker.key, { root, rel }, true);
     if (tab === asker.project && selPane(tab) === asker.key) viewer = { key: null, mtime: 0 };
-    render(); return true;
+    render(); return { where: "beside" };
   }
   const here = projects.find((p) => p.name === tab) || home;
   tab = here.name; menuMode = null;
   openFile(here, rel, root);
-  return true;
+  return { where: "tab", project: here.name };
 }
 // The pane a request came from: by its ancestor pids, else by session id (a sandbox can hide the pids).
 function senderOf(r) {
@@ -761,7 +761,12 @@ async function pollRequests() {
     const requests = await invoke("take_requests", { since: requestStart });
     for (const {kind, payload} of requests) {
       if (kind === "run") handleRun(payload).catch(console.warn);
-      else if (typeof payload.path === "string") openAbsolute(payload.path, askerOf(payload));
+      else if (typeof payload.path === "string") {
+        // chirograph-open waits for this answer, so it can say where the file went or that it wasn't shown.
+        const shown = openAbsolute(payload.path, askerOf(payload));
+        const answer = shown || { where: "refused", reason: "outside the project folders" };
+        if (typeof payload.reply === "string") invoke("answer_request", { token: payload.reply, answer }).catch(() => {});
+      }
     }
   } catch (e) { console.warn(e); }
   finally { setTimeout(pollRequests, 800); }

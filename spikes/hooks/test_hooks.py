@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -95,3 +96,40 @@ class Hooks(unittest.TestCase):
         self.assertEqual(events[3]["detail"]["op"], "read")
         self.assertEqual(events[5]["detail"]["command"], "ls x")
         self.assertTrue(all(e["agent"] == "antigravity" and e["session_id"] == "ag" for e in events))
+
+    def test_open_reports_what_happened(self):
+        project = self.root / "proj"
+        project.mkdir()
+        (self.root / "projects.json").write_text(json.dumps([{"name": "proj", "path": str(project.resolve())}]))
+        outside, inside = self.root / "outside.html", project / "inside.html"
+        outside.touch(); inside.touch()
+        run = lambda p: subprocess.run([HERE / "chirograph-open", p], env=self.env, capture_output=True, text=True)
+        # Outside every project folder: refused before any request is sent.
+        r = run(outside)
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("outside Chirograph's project folders", r.stderr)
+        self.assertEqual(list(self.root.glob("open-request-*.json")), [])
+
+        # The app answers: the script reports where the file went.
+        def app(answer):
+            for _ in range(50):
+                reqs = list(self.root.glob("open-request-*.json"))
+                if reqs:
+                    token = json.loads(reqs[0].read_text())["reply"]
+                    reqs[0].unlink()
+                    (self.root / f"reply-{token}.json").write_text(json.dumps(answer))
+                    return
+                time.sleep(0.05)
+        for answer, code, text in [({"where": "beside"}, 0, "beside this session"),
+                                   ({"where": "refused", "reason": "nope"}, 3, "refused it (nope)")]:
+            with concurrent.futures.ThreadPoolExecutor(1) as pool:
+                pool.submit(app, answer)
+                r = run(inside)
+            self.assertEqual(r.returncode, code)
+            self.assertIn(text, r.stdout + r.stderr)
+
+        # No app answering: never claims the file is shown.
+        r = run(inside)
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("didn't confirm", r.stdout)
+        self.assertNotIn("Shown", r.stdout)
