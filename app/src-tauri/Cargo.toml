@@ -3,6 +3,12 @@ name = "chirograph"
 version = "0.0.0"
 edition = "2021"
 
+# The executable is "Chirograph": macOS titles an unbundled app's menu (dev builds) with its file name, so the
+# lowercase package name showed as "chirograph" in the menu bar. A bundled .app uses CFBundleName either way.
+[[bin]]
+name = "Chirograph"
+path = "src/main.rs"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
