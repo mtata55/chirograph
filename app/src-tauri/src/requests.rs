@@ -25,7 +25,7 @@ fn take(dir: &Path, since: u64) -> std::io::Result<Vec<Value>> {
         let Some((ts, id)) = suffix.split_once('-') else {
             continue;
         };
-        if !matches!(kind, "open" | "run")
+        if !matches!(kind, "open" | "run" | "browse")
             || id.len() != 8
             || !id.bytes().all(|b| b.is_ascii_alphanumeric())
         {
@@ -109,6 +109,7 @@ fn consumes_distinct_requests_once_without_replaying_stale_commands() {
         ("run", 1, "old00000"),
         ("open", 2, "file0001"),
         ("open", 2, "file0002"),
+        ("browse", 3, "web00001"),
     ] {
         std::fs::write(
             dir.join(format!("{kind}-request-{ts}-{id}.json")),
@@ -117,8 +118,10 @@ fn consumes_distinct_requests_once_without_replaying_stale_commands() {
         .unwrap();
     }
     let batch = take(&dir, 2).unwrap();
-    assert_eq!(batch.len(), 2);
-    assert!(batch.iter().all(|r| r["kind"] == "open"));
+    assert_eq!(batch.len(), 3);
+    assert_eq!(batch[0]["kind"], "open");
+    assert_eq!(batch[1]["kind"], "open");
+    assert_eq!(batch[2]["kind"], "browse");
     assert!(take(&dir, 2).unwrap().is_empty());
     std::fs::remove_dir(dir).unwrap();
 }

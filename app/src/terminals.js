@@ -85,7 +85,7 @@ export async function newSession(projectName, { resume = null, cwd = null, label
   }
 
   term.attachCustomKeyEventHandler((e) => {
-    if (e.metaKey && (/^[0-9]$/.test(e.key) || e.key === "t")) return false;   // app shortcuts
+    if (e.metaKey && (/^[0-9]$/.test(e.key) || e.key === "t" || (e.key.toLowerCase() === "b" && !e.shiftKey && !e.altKey))) return false;   // app shortcuts
     if (isSessionStep(e)) return false;                                          // ⌘↑ / ⌘↓ switch sessions
     if (e.ctrlKey && e.code === "Backquote") return false;                      // ⌃` toggles the side terminal
     if (e.ctrlKey && e.key === "Tab") return false;                               // ⌃Tab / ⌃⇧Tab switch project tabs

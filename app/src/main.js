@@ -18,11 +18,35 @@ import { joinPendingWorkstreams, loadSuggestions, saveWs, sidOf, spawnBeside, su
 import { pollRequests } from "./requests.js";
 
 // Links in terminal output open in the default browser (Rust side allows http/https/mailto/file only).
-// file:// links to something inside a project open in Chirograph's viewer; everything else goes out.
+// file:// links to something inside a project open in Chirograph's viewer; http(s):// links dock in Chrome
+// on the right side beside Chirograph (falling back to open_external if Chrome can't dock, e.g. Full Screen).
+let browserDocked = false;
+export async function openInBrowser(url = null) {
+  const st = await invoke("browser_open", { url });
+  browserDocked = !!st?.docked;
+  render();
+  return st;
+}
+async function toggleBrowser() {
+  try {
+    const st = await invoke("browser_toggle");
+    browserDocked = !!st?.docked;
+    render();
+  } catch (err) {
+    addErr = String(err); menuMode = "brand"; render();
+  }
+}
 export const openExt = (uri) => {
   if (/^file:\/\//i.test(uri)) {
     const path = decodeURIComponent(uri.replace(/^file:\/\/(localhost)?/i, "").split("#")[0]);
     if (openAbsolute(path)) return;
+  }
+  if (/^https?:\/\//i.test(uri)) {
+    openInBrowser(uri).catch((e) => {
+      console.warn("docked browser fallback:", e);
+      invoke("open_external", { url: uri }).catch((e2) => console.warn(e2));
+    });
+    return;
   }
   invoke("open_external", { url: uri }).catch((e) => console.warn(e));
 };
@@ -61,6 +85,7 @@ function setAppearance(pref) {
 }
 darkMQ.addEventListener("change", () => { if (appearPref === "system") applyTheme(); });
 listen("appearance", (e) => setAppearance(e.payload === "toggle" ? (themeMode() === "dark" ? "light" : "dark") : e.payload)).catch(() => {});
+listen("browser-docked", (e) => { const next = !!e.payload; if (browserDocked !== next) { browserDocked = next; render(); } }).catch(() => {});
 // Finished but not seen (Rex's "done"): the turn ended after you last had the session open. Opening it, with
 // the window focused, marks it seen. Kept per session id in localStorage, so it survives reloads.
 const SEEN_KEY = "cg-seen";
@@ -364,6 +389,7 @@ export function render() {
         + `<div class="msep"></div>`
         + `<button class="mi" data-search="1"><span>Search sessions</span>${kbd("⌘K")}</button>`
         + `<button class="mi" data-openfile="1"><span>Open file…</span>${kbd("⌘P")}</button>`
+        + `<button class="mi" data-browser="1"><span>${browserDocked ? "Undock Chrome" : "Dock Chrome beside"}</span>${kbd("⌘B")}</button>`
         + `<button class="mi" data-undo="1"><span>Reopen last closed</span>${kbd("⌘⇧T")}</button>`);
     }
     menu.style.display = "flex";
@@ -457,7 +483,8 @@ export function render() {
         + (open ? ended.map((st) => `<div class="erow" title="${esc(st.last_prompt || "")}"><span class="nm"><span class="tl">${agentTag(agentOf(st))}<span class="t">${esc(titleOf(st))}</span></span><span class="s">ended ${age(st.last_event_at || st.since)} ago</span></span>
         <button class="rbtn" data-resume="${esc(st.session_id)}">Resume</button></div>`).join("") : ""); })()}`}
     <div class="railfoot"><button class="rfbtn" data-viewer="1" title="${fileFor(tab) ? "Show the files open beside this session" : "Pick a file to read beside this session"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 H14 L19 8.5 V20.5 H6 Z"/><path d="M14 3.5 V8.5 H19"/><path d="M9 13 H16 M9 16.5 H14"/></svg><span>${fileFor(tab) ? "Show viewer" : "Open viewer"}</span>${fileFor(tab) ? "" : `<span class="mk">⌘P</span>`}</button>
-    ${termDriver() ? `<button class="rfbtn" data-term="1" title="A shell in the side panel, beside ${sel?.pane ? "this session, in its folder" : "the project summary"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10 L10.5 12.5 L7.5 15"/><path d="M12.5 15.5 H16.5"/></svg><span>${termsHere(project.name).length ? "Show terminal" : "Open terminal"}</span><span class="mk">⌃\`</span></button>` : ""}</div>`);
+    ${termDriver() ? `<button class="rfbtn" data-term="1" title="A shell in the side panel, beside ${sel?.pane ? "this session, in its folder" : "the project summary"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10 L10.5 12.5 L7.5 15"/><path d="M12.5 15.5 H16.5"/></svg><span>${termsHere(project.name).length ? "Show terminal" : "Open terminal"}</span><span class="mk">⌃\`</span></button>` : ""}
+    <button class="rfbtn" data-browser="1" title="${browserDocked ? "Restore Chirograph to full width (keeps Chrome tabs open)" : "Dock Google Chrome on the right 40% beside Chirograph"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.8 12 H20.2"/><path d="M12 3.5 C14.6 6 14.6 18 12 20.5 C9.4 18 9.4 6 12 3.5 Z"/></svg><span>${browserDocked ? "Undock Chrome" : "Dock Chrome"}</span><span class="mk">⌘B</span></button></div>`);
 
   // side panel: file viewer + this session's terminals, as tabs
   const ss = sideState(tab), terms = termsHere(tab), vf = fileFor(tab), vrel = vf?.rel, fset = fileSets.get(ownerOf(tab));
@@ -618,6 +645,7 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("[data-tnew]")) { openTerminal(tab, true); return; }
   if (e.target.closest("[data-viewer]")) { openViewer(); return; }
   if (e.target.closest("[data-term]")) { openTerminal(tab); return; }
+  if (e.target.closest("[data-browser]")) { addErr = null; menuMode = null; toggleBrowser(); return; }
   if (e.target.closest("[data-shide]")) { sideState(tab).open = false; render(); return; }
   const sb = e.target.closest("[data-stab]");
   if (sb) { const ss = sideState(tab); ss.open = true; ss.active = sb.dataset.stab === "file" ? "file" : Number(sb.dataset.stab); render();
@@ -679,6 +707,7 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "KeyT" && e.shiftKey && !e.altKey) { undoClose(); e.preventDefault(); e.stopPropagation(); return; }
   if (e.key === "k" && !e.shiftKey && !e.altKey) { if (sw.el?.style.display === "flex" && sw.mode === "go") swClose(); else swOpen("go"); e.preventDefault(); e.stopPropagation(); return; }
   if (e.key === "p" && !e.shiftKey && !e.altKey) { if (sw.el?.style.display === "flex" && sw.mode === "files") swClose(); else swOpen("files"); e.preventDefault(); e.stopPropagation(); return; }
+  if (e.key.toLowerCase() === "b" && !e.shiftKey && !e.altKey) { addErr = null; menuMode = null; toggleBrowser(); e.preventDefault(); e.stopPropagation(); return; }
   if (e.key === "0") { tab = "overview"; menuMode = null; render(); e.preventDefault(); return; }
   if (/^[1-9]$/.test(e.key)) {
     const names = ["home", ...visible().map((p) => p.name)], t = names[Number(e.key) - 1];
@@ -873,6 +902,7 @@ async function attachExisting() {
   setInterval(saveView, 1000);
   startFiles();
   invoke("set_appearance", { pref: appearPref }).catch(() => {});
+  invoke("browser_status").then((st) => { if (st?.docked) { browserDocked = true; render(); } }).catch(() => {});
   applyTheme();
   projects = await invoke("projects");
   try { wsData = await invoke("load_workstreams"); } catch (e) { console.warn("workstreams need the newer backend; restart the app", e); }

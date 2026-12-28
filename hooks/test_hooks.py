@@ -208,3 +208,26 @@ class Hooks(unittest.TestCase):
         self.assertEqual(got["other"], {"enabled": True})
         self.assertEqual(got["chirograph"]["PreToolUse"][0]["matcher"], ".*")
         self.assertNotIn("timeout", got["chirograph"]["Stop"][0])
+
+    def test_browse_reports_what_happened(self):
+        # Non-http(s) URLs are refused locally before sending any request.
+        r = subprocess.run([HERE / "chirograph-browse", "file:///tmp/x.command"], env=self.env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(list(self.root.glob("browse-request-*.json")), [])
+
+        def app(answer):
+            for _ in range(50):
+                reqs = list(self.root.glob("browse-request-*.json"))
+                if reqs:
+                    body = json.loads(reqs[0].read_text()); reqs[0].unlink()
+                    self.assertEqual(body["url"], "https://example.com")
+                    (self.root / f"reply-{body['reply']}.json").write_text(json.dumps(answer))
+                    return
+                time.sleep(0.05)
+        for answer, code, text in [({"where": "docked"}, 0, "docked beside Chirograph"),
+                                   ({"where": "refused", "reason": "exit Full Screen"}, 3, "refused it (exit Full Screen)")]:
+            with concurrent.futures.ThreadPoolExecutor(1) as pool:
+                pool.submit(app, answer)
+                r = subprocess.run([HERE / "chirograph-browse", "https://example.com"], env=self.env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, code)
+            self.assertIn(text, r.stdout + r.stderr)

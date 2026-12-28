@@ -52,7 +52,7 @@ if (!synthetic && existsSync(join(home, "projects.json"))) {
 }
 data.pty_list = data.tmux_sessions.map((t, i) => ({ id: i + 1, pid: t.pid, meta: t.meta || {}, exited: false, code: null, tmux: t.name }));
 Object.assign(data, { tmux_titles: {}, load_open: [], load_workstreams: { workstreams: [] }, overview: [], take_requests: [],
-  touched_files: [], list_dir: [], default_cwd: REPO, search_prompts: {} });
+  touched_files: [], list_dir: [], default_cwd: REPO, search_prompts: {}, browser_status: { docked: false } });
 
 // ---- the stand-in backend, injected before the app's own script
 const stub = `

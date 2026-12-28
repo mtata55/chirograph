@@ -1,6 +1,6 @@
 // Requests from chirograph-open and chirograph-run (D-026, D-034): find the asking session, act, answer.
 import { invoke } from "@tauri-apps/api/core";
-import { isAgent, panes, projectOf, projects, render, selMap, tab } from "./main.js";
+import { isAgent, openInBrowser, panes, projectOf, projects, render, selMap, tab } from "./main.js";
 import { openAbsolute, sideState, termDriver } from "./files.js";
 import { newSession } from "./terminals.js";
 
@@ -52,6 +52,11 @@ export async function pollRequests() {
       // chirograph-open and chirograph-run wait for an answer, so they report what happened instead of assuming.
       if (kind === "run") handleRun(payload).then((a) => answerRequest(payload, a),
         (e) => { console.warn(e); answerRequest(payload, { where: "refused", reason: "error in the app" }); });
+      else if (kind === "browse") {
+        if (typeof payload.url !== "string") answerRequest(payload, { where: "refused", reason: "missing url" });
+        else openInBrowser(payload.url).then(() => answerRequest(payload, { where: "docked" }),
+          (e) => { console.warn(e); answerRequest(payload, { where: "refused", reason: String(e) }); });
+      }
       else if (typeof payload.path === "string")
         answerRequest(payload, openAbsolute(payload.path, askerOf(payload)) || { where: "refused", reason: "outside the project folders" });
     }

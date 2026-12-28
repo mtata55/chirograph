@@ -260,7 +260,9 @@ def main():
               "viewer next to this session. Don't use `open` or `code` for that unless the user asks for VS Code or another app. "
               "When the user must run a command themselves (a login, sudo, anything you can't or shouldn't run), run: "
               f"{HERE}/chirograph-run '<one-line command>' . It types the command "
-              "into a terminal beside this session without running it; the user checks it and presses Enter. Also say in your reply what it does.")
+              "into a terminal beside this session without running it; the user checks it and presses Enter. Also say in your reply what it does. "
+              "When the user asks you to open a webpage or localhost preview for them, run: "
+              f"{HERE}/chirograph-browse <url> . It opens the page in Chrome docked beside Chirograph.")
     # Agents that can't @import STATE.md get it here (D-021).
     if ctype == "session_start" and not driver.get("imports", True) and present(event["cwd"]):
         root = subprocess.run(["git", "-C", event["cwd"], "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip() or event["cwd"]
