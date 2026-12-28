@@ -8,7 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import "@xterm/xterm/css/xterm.css";
 import { setGpu } from "./gpu.js";
-import { applyHtmlZoom, closeFile, fileFor, fileKey, fileSets, filesRail, htmlPage, htmlScripts, htmlZoom, loadViewer, openAbsolute, openDirs, openFile, openTerminal, openViewer, ownerOf, railMode, selectedItem, side, sideState, termDriver, termsHere, toggleTerminal } from "./files.js";
+import { applyHtmlZoom, closeFile, fileFor, fileKey, fileSets, filesRail, htmlPage, htmlScripts, htmlZoom, loadViewer, openAbsolute, openDirs, openFile, openTerminal, openViewer, ownerOf, railMode, selectedItem, side, sideState, startFiles, termDriver, termsHere, toggleTerminal } from "./files.js";
 import { actionText, cycleSession, cycleTab, endedFor, freshSummary, health, healthMark, inTextField, isSessionStep, isStopped, NEXT_LBL, projState, stopMark, touchTs, workMark } from "./health.js";
 import { brokenFloors, loadOverview, ov, renderOverview } from "./overview.js";
 import { sw, swClose, swOpen } from "./palette.js";
@@ -845,7 +845,6 @@ function loadView() {
   }
   return { tab: v.tab, selMap: sel, side: sd };
 }
-setInterval(saveView, 1000);
 
 // Agents hosted in tmux outlive the app (D-029). After a restart, attach a viewer to each one still running;
 // only sessions that aren't running anywhere get resumed (restoreOpen).
@@ -871,6 +870,8 @@ async function attachExisting() {
 }
 
 (async () => {
+  setInterval(saveView, 1000);
+  startFiles();
   invoke("set_appearance", { pref: appearPref }).catch(() => {});
   applyTheme();
   projects = await invoke("projects");

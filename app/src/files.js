@@ -67,15 +67,8 @@ export function loadTouched(project) {
   })
     .catch((e) => console.warn(e));
 }
-// The file tree can change without a hook event. Only revisit displayed folders.
+// Folders on screen, the only ones startFiles()'s timer re-reads.
 const visibleDirs = new Set();
-setInterval(() => {
-  if (railMode[tab] !== "files") return;
-  const project = projects.find(p => p.name === tab);
-  if (!project) return;
-  for (const rel of visibleDirs) loadDir(project, rel);
-  loadTouched(project);
-}, DIR_FRESH / 2);
 
 function treeRows(project, rel, depth) {
   visibleDirs.add(rel);
@@ -136,7 +129,6 @@ export function applyHtmlZoom() {
   Object.assign(fr.style, { width: 100 / scale + "%", height: 100 / scale + "%", transform: `scale(${scale})`, transformOrigin: "0 0" });
   const lab = document.querySelector("[data-hz-label]"); if (lab) lab.textContent = Math.round(scale * 100) + "%" + (mode === "fit" ? " · fit" : "");
 }
-new ResizeObserver(() => applyHtmlZoom()).observe(document.getElementById("vbody"));
 // CSV/TSV as a table: quoted fields, embedded commas and newlines; first 5,000 rows.
 function parseDelimited(text, sep) {
   const rows = []; let row = [], cell = "", q = false;
@@ -225,12 +217,6 @@ export function openAbsolute(path, asker = null) {
   openFile(here, rel, root);
   return { where: "tab", project: here.name };
 }
-// Live refresh: re-read when the open file changes on disk (e.g. an agent edits the memo you're reading).
-setInterval(async () => {
-  const project = projects.find((p) => p.name === tab); const file = project && fileFor(project.name);
-  if (!file || viewer.key !== fileKey(file)) return;
-  try { const m = await invoke("fs_mtime", { root: file.root, rel: file.rel }); if (m !== viewer.mtime) loadViewer(project, false); } catch {}
-}, 2000);
 // ---------- side panel: the file viewer plus plain terminals (D-019: a driver with no capabilities) ----------
 // A terminal belongs to the session it was opened beside (owner = that session's PTY id, stable across page
 // reloads) and starts in that session's folder. Opened from the project summary, it belongs to the project.
@@ -265,4 +251,23 @@ export function toggleTerminal() {
     ss.open = false; render();
     const sel = selectedItem(tab); sel?.pane?.term.focus();
   } else openTerminal(tab);
+}
+
+// Timers and observers, started once by main.js at start-up: loading this module has no side effects.
+export function startFiles() {
+  // The file tree can change without a hook event. Only revisit displayed folders.
+  setInterval(() => {
+    if (railMode[tab] !== "files") return;
+    const project = projects.find(p => p.name === tab);
+    if (!project) return;
+    for (const rel of visibleDirs) loadDir(project, rel);
+    loadTouched(project);
+  }, DIR_FRESH / 2);
+  new ResizeObserver(() => applyHtmlZoom()).observe(document.getElementById("vbody"));
+  // Live refresh: re-read when the open file changes on disk (e.g. an agent edits the memo you're reading).
+  setInterval(async () => {
+    const project = projects.find((p) => p.name === tab); const file = project && fileFor(project.name);
+    if (!file || viewer.key !== fileKey(file)) return;
+    try { const m = await invoke("fs_mtime", { root: file.root, rel: file.rel }); if (m !== viewer.mtime) loadViewer(project, false); } catch {}
+  }, 2000);
 }
