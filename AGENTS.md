@@ -16,7 +16,7 @@ This file changes rarely. The design as it stands is in `docs/architecture.md`. 
 ## Rules
 - Stop at the end of every phase. No next phase without the maintainer's explicit confirmation.
 - Each phase ends in a test of an assumption, not a feature checklist.
-- Session state comes from each agent's documented hooks, translated by its driver into the agent-neutral event model (D-020), plus our own files. Never parse an agent's transcripts. Agent-private files such as `~/.claude/sessions/<pid>.json` are for discovering sessions and cross-checking only. Show disagreements, don't resolve them.
+- Session state comes from each agent's documented hooks, translated by its driver into the agent-neutral event model (D-020), plus our own files. Never parse an agent's transcripts; the one exception is the turn summariser, which reads a transcript's tail as plain text for display only, never for state (D-049). Agent-private files such as `~/.claude/sessions/<pid>.json` are for discovering sessions and cross-checking only. Show disagreements, don't resolve them.
 - The core reads only the event model. Anything agent-specific belongs in its driver. If adding an agent needs a core change, the interface is wrong.
 - Order what the app shows by facts (age, whose move, stopped time), never by an agent's judgment of importance.
 

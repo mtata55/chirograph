@@ -92,7 +92,13 @@ function agentTitle(pane) {
   const clean = t.replace(/^[^\p{L}\p{N}"'(\[]+/u, "").trim();
   return clean && !NOT_A_TITLE.test(clean) ? clean : "";
 }
+// The summariser's topic (D-049) is what the session is about now; agents' own names are fixed at the start.
+function startedAs(st, pane) {
+  if (st.cc_name && !AUTO_NAME.test(st.cc_name)) return st.cc_name;
+  return trimTitle((st.who !== "ended" && agentTitle(pane)) || st.title || st.cc_name || "Session " + st.session_id.slice(0, 8), pane?.project || projectOf(st.cwd)?.name);
+}
 function titleOf(st, pane) {
+  if (st.topic) return st.topic;
   if (st.cc_name && !AUTO_NAME.test(st.cc_name)) return st.cc_name;
   return trimTitle((st.who !== "ended" && agentTitle(pane)) || st.title || st.cc_name || "Session " + st.session_id.slice(0, 8), pane?.project || projectOf(st.cwd)?.name);
 }
@@ -410,8 +416,11 @@ function health(i) {
 const isStopped = (i) => stopped(i.who, i.st?.reason);
 // The rail's second line for a quiet session: what it's doing now, or the last thing it did (D-046), from the hook.
 // Sessions recorded before the hook wrote these fall back to the plain state.
+// A summary counts only for the turn it was written for (summary_for is the state change it saw).
+const freshSummary = (st) => st?.summary && st.summary_for === st.since && st.who === "me";
+const NEXT_LBL = { your_move: "Your move", your_pick: "Your pick", done: "Done" };
 const actionText = (i) => (i.who === "agent" || i.who === "starting") ? (i.st?.doing || i.st?.last_action || "Working")
-  : i.who === "me" ? (i.st?.last_action || "Finished") : LBL[i.who];
+  : i.who === "me" ? (freshSummary(i.st) ? i.st.summary : i.st?.last_action || "Finished") : LBL[i.who];
 function projState(p) {
   const its = items(p).filter((i) => i.who !== "ended" && i.who !== "dead" && i.who !== "terminal");
   const stops = its.filter(isStopped);
@@ -1038,10 +1047,10 @@ function render() {
   // unread a solid blue dot, so they differ by shape, not only by motion. A finished turn you've seen gets no dot.
   const dotKind = (i) => isStopped(i) ? (secs(i.since) > STOP_HOT ? "needs hot" : "needs")
     : (i.who === "agent" || i.who === "starting") ? "work" : isUnseen(i) ? "unseen" : gone(i) ? "gone" : "none";
-  const railRow = (i) => `<button class="ritem ${sel && sel.key === i.key ? "on" : ""} ${isUnseen(i) ? "new" : ""} ${isStopped(i) ? "needs" : ""}" data-item="${esc(i.key)}" title="${esc(i.st?.last_prompt || i.title)}">
+  const railRow = (i) => `<button class="ritem ${sel && sel.key === i.key ? "on" : ""} ${isUnseen(i) ? "new" : ""} ${isStopped(i) ? "needs" : ""}" data-item="${esc(i.key)}" title="${esc(i.st?.topic ? "Started as: " + startedAs(i.st, i.pane) : (i.st?.last_prompt || i.title))}">
         <span class="dot ${dotKind(i)}" title="${{ "needs": "Stopped on you", "needs hot": "Stopped on you", work: "Agent working", unseen: "Finished, not seen yet", gone: LBL[i.who], none: "" }[dotKind(i)]}"></span>
         <span class="nm"><span class="tl">${agentTag(agentOf(i.st || i.pane))}<span class="t">${esc(i.title)}</span></span><span class="s ${isStopped(i) ? "ask" : ""}" title="${esc(waitTip(i.st))}">${i.waiting ? "Waiting for your first prompt" : isStopped(i) ? esc(askText(i.st)) : esc(actionText(i))}${i.pane ? "" : " · outside app"}${disagree(i.st) ? " · ⚠" : ""}</span></span>
-        <span class="age" style="color:${isStopped(i) ? (secs(i.since) > STOP_HOT ? "var(--st-red)" : "var(--st-amber)") : ({ g: "var(--st-green)", a: "var(--st-amber)", r: "var(--st-red)" })[health(i)] || "var(--mute)"}" title="${isStopped(i) ? "Stopped on you" : "Last touched by you"}">${age(isStopped(i) ? i.since : touchTs(i))}</span>
+        <span class="age" style="color:${isStopped(i) ? (secs(i.since) > STOP_HOT ? "var(--st-red)" : "var(--st-amber)") : ({ g: "var(--st-green)", a: "var(--st-amber)", r: "var(--st-red)" })[health(i)] || "var(--mute)"}" title="${isStopped(i) ? "Stopped on you" : "Last touched by you"}">${age(isStopped(i) ? i.since : touchTs(i))}${!isStopped(i) && freshSummary(i.st) && NEXT_LBL[i.st.next] ? `<b class="nxt ${i.st.next}">${NEXT_LBL[i.st.next]}</b>` : ""}</span>
       </button>`;
   const defA = defaultAgent(project.name);
   setHTML($("rail"), `<div class="phead"><div class="pname" data-summary="1" title="${esc(project.goal || project.path)}">${esc(project.name)}</div>

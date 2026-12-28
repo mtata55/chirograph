@@ -15,7 +15,7 @@ class Hooks(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.env = dict(PATH=os.environ["PATH"], CHIROGRAPH_HOME=tmp.name,
+        self.env = dict(PATH=os.environ["PATH"], CHIROGRAPH_HOME=tmp.name, CHIROGRAPH_NO_SUMMARY="1",
                         CHIROGRAPH_DROP=tmp.name, CODEX_SESSION_ID="example")
 
     def send(self, event, **fields):
