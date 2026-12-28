@@ -1,5 +1,6 @@
 import { sessionKey, nextTransition, stopped, H72, HOT_SECS, STOP_HOT, START_MS, millis, secs, ago, age, setHTML, refreshAges } from "./refresh.js";
 import { sessionMatch, agentOf, folders, locate, reconcile, restoreAction, sessionWho, snapshot, stepSession } from "./sessions.js";
+import { empty as wsEmpty, wsOf, addSessions, removeSession, setOpen as wsSetOpen, units as wsUnits, folderState, startedAt as wsStarted } from "./workstreams.js";
 // Chirograph spike shell, laid out per the design board (Tabs.dc.html):
 // top tabs = "Your move" + one tab per project; inside a project, a rail of its sessions,
 // the selected session's real terminal in the centre. No persistence, no workstream model (Phase 1).
@@ -675,6 +676,66 @@ function askerOf(r) {
 // whatever program an existing terminal is running.
 
 const SAFE_CMD = /^[^\x00-\x1f\x7f]{1,2000}$/;
+// ---------- workstreams (Phase 1, D-050) ----------
+let wsData = wsEmpty();
+const sidOf = (i) => i?.st?.session_id || i?.pane?.sid || null;
+function saveWs(next) {
+  wsData = next; render();
+  invoke("save_workstreams", { data: next }).catch((e) => console.warn("workstreams not saved (restart the app if the backend is older):", e));
+}
+// One line, no control characters: it is typed into an agent's prompt (never sent: Meheryar presses Enter).
+const oneLine = (t, n = 400) => String(t || "").replace(/[\x00-\x1f\x7f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
+async function typeWhenReady(p, text) {
+  // Agents draw a full-screen interface; type once it has printed and then been quiet for a moment (20 s cap).
+  const t0 = Date.now();
+  while (Date.now() - t0 < 20000 && !(p.lastOut && Date.now() - p.lastOut > 1200)) await new Promise((res) => setTimeout(res, 150));
+  if (!p.exited) p.write(text);
+}
+function briefFor(src, how) {
+  const st = src.st || {}, topic = st.topic || src.title;
+  if (how === "continued")
+    return oneLine(`Continuing an earlier session in this workstream. Topic: ${topic}. Where it got to: ${st.summary || st.last_action || "unknown"}. Read STATE.md or HANDOFF.md first if there is one, then carry on.`);
+  return oneLine(`Work independently on the same task as another ${agentName(agentOf(st))} session. Topic: ${topic}. The original ask: "${oneLine(st.title || st.asked || "", 300)}". Reach your own conclusion; don't assume the other session is right.`);
+}
+// "Second agent on this" (another agent) or "Continue in fresh session" (the same agent): a new session in the
+// same folder, with a brief typed into it for Meheryar to check and send. It joins the workstream once its
+// session id is known (some agents only start a session at the first prompt).
+async function spawnBeside(src, agent, how) {
+  const projectName = tab, sid = sidOf(src); if (!sid) return;
+  const p = await newSession(projectName, { agent, cwd: src.st?.cwd || null });
+  if (!p) return;
+  p.wsWith = sid; p.wsHow = how;
+  typeWhenReady(p, briefFor(src, how));
+}
+// Group suggestions from topics (D-050), written by chirograph-summarise to suggestions.json. Shown for
+// Meheryar to confirm; never filed on their own. "Not these" is remembered in workstreams.json.
+let suggestions = {}, sugAt = 0;
+const sugOpen = {};
+async function loadSuggestions() {
+  if (Date.now() - sugAt < 8000) return; sugAt = Date.now();
+  try { suggestions = await invoke("read_json", { rel: "suggestions.json" }) || {}; } catch { suggestions = {}; }
+}
+const sugKey = (ids) => [...ids].sort().join("+");
+function suggestionsFor(project, its) {
+  const live = new Map(its.filter((i) => i.who !== "ended" && i.who !== "dead" && sidOf(i)).map((i) => [sidOf(i), i]));
+  const dismissed = new Set(wsData.dismissed || []);
+  return (suggestions[project.name]?.groups || [])
+    .map((ids) => ids.filter((sid) => live.has(sid)))
+    .filter((ids) => ids.length >= 2 && !dismissed.has(sugKey(ids)))
+    .filter((ids) => { const w = ids.map((sid) => wsOf(wsData, sid)?.id); return !(w[0] && w.every((x) => x === w[0])); })
+    .map((ids) => ids.map((sid) => live.get(sid)));
+}
+function joinPendingWorkstreams() {
+  let next = wsData;
+  for (const p of panes.values()) {
+    if (!p.wsWith || !p.sid) continue;
+    next = addSessions(next, p.project, [p.wsWith, p.sid], p.wsHow || "second_agent");
+    if (p.wsHow === "continued") p.wsContinued = true;
+    delete p.wsWith;
+  }
+  if (next !== wsData) saveWs(next);
+}
+
 async function handleRun(r) {
   if (typeof r.cmd !== "string" || !SAFE_CMD.test(r.cmd)) return;
   const from = senderOf(r), owner = from && isAgent(from.agent) ? from : null;
@@ -917,6 +978,16 @@ function sessionMenu() {
   if (st?.reason) rows.push(`<div class="mh mnone">Last event: ${esc(st.reason)}</div>`);
   if (disagree(st)) rows.push(`<div class="mh merr">Hooks say ${esc(LBL[st.who])}; Claude's file says ${esc(LBL[disagree(st)])}</div>`);
   if (st?.source === "claude-file") rows.push(`<div class="mh mnone">State from Claude's session file (no hook event yet)</div>`);
+  const sid = sidOf(sel), here = agentOf(st || sel.pane);
+  if (sid && st?.who !== "ended") {
+    const w = wsOf(wsData, sid);
+    rows.push(`<div class="msep"></div><div class="mh">Second agent on this</div>`
+      + drivers.filter((d) => isAgent(d.name)).map((d) => `<button class="mi" data-second="${esc(d.name)}"><span>${agentTag(d.name)} ${esc(agentName(d.name))}</span>${d.name === here ? `<span class="mk">another</span>` : ""}</button>`).join("")
+      + `<button class="mi" data-continue="1"><span>Continue in fresh session</span></button>`);
+    const others = items(pr).filter((i) => sidOf(i) && sidOf(i) !== sid && i.who !== "ended" && i.who !== "dead" && wsOf(wsData, sidOf(i))?.id !== w?.id).slice(0, 8);
+    if (others.length) rows.push(`<div class="mh">Group with</div>` + others.map((i) => `<button class="mi" data-groupwith="${esc(sidOf(i))}"><span>${agentTag(agentOf(i.st || i.pane))} ${esc(i.title)}</span></button>`).join(""));
+    if (w && w.sessions.length > 1) rows.push(`<button class="mi" data-wsremove="${esc(sid)}"><span>Take out of “${esc(w.title || st?.topic || "this workstream")}”</span></button>`);
+  }
   if (sel.pane) rows.push(`<div class="msep"></div><button class="mi danger" data-close="${sel.pane.key}"><span>End session</span><span class="mk">⌘⇧T reopens</span></button>`);
   return rows.join("") || `<div class="mh mnone">Nothing more about this session.</div>`;
 }
@@ -1052,13 +1123,38 @@ function render() {
         <span class="nm"><span class="tl">${agentTag(agentOf(i.st || i.pane))}<span class="t">${esc(i.title)}</span></span><span class="s ${isStopped(i) ? "ask" : ""}" title="${esc(waitTip(i.st))}">${i.waiting ? "Waiting for your first prompt" : isStopped(i) ? esc(askText(i.st)) : esc(actionText(i))}${i.pane ? "" : " · outside app"}${disagree(i.st) ? " · ⚠" : ""}</span></span>
         <span class="age" style="color:${isStopped(i) ? (secs(i.since) > STOP_HOT ? "var(--st-red)" : "var(--st-amber)") : ({ g: "var(--st-green)", a: "var(--st-amber)", r: "var(--st-red)" })[health(i)] || "var(--mute)"}" title="${isStopped(i) ? "Stopped on you" : "Last touched by you"}">${age(isStopped(i) ? i.since : touchTs(i))}${!isStopped(i) && freshSummary(i.st) && NEXT_LBL[i.st.next] ? `<b class="nxt ${i.st.next}">${NEXT_LBL[i.st.next]}</b>` : ""}</span>
       </button>`;
+  // A workstream with two or more live sessions (D-050): a folder. Its state is its most urgent member's,
+  // counting members stopped on you (they also stay listed under Needs you).
+  const memberState = (i) => isStopped(i) ? "needs" : (i.who === "agent" || i.who === "starting") ? "working" : freshSummary(i.st) ? i.st.next : null;
+  const FOLDER_LBL = { needs: "Needs you", working: "Working", your_pick: "Your pick", your_move: "Your move", done: "Done" };
+  const folderUnit = (u) => {
+    const w = u.ws, lead = u.members[0], stoppedHere = needs.filter((i) => wsOf(wsData, sidOf(i))?.id === w.id);
+    const state = folderState([...stoppedHere, ...u.members], memberState);
+    const title = w.title || lead.st?.topic || lead.title, n = u.members.length + stoppedHere.length;
+    const line = (i) => isStopped(i) ? askText(i.st) : actionText(i);
+    const head = `<button class="ritem fh" data-wsfold="${esc(w.id)}" aria-expanded="${!!w.open}" title="Workstream started ${ago(wsStarted(w))} ago">
+        <svg class="chev ${w.open ? "o" : ""}" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 L7 5 L3.5 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="nm"><span class="tl"><span class="t">${esc(title)}</span><span class="cnt">${n}</span></span>
+          ${w.open ? "" : `<span class="vs">${u.members.map((i) => `<span class="v">${agentTag(agentOf(i.st || i.pane))}<span>${esc(line(i))}</span></span>`).join("")}</span>`}</span>
+        <span class="age">${age(touchTs(lead))}${state ? `<b class="nxt ${state}">${FOLDER_LBL[state]}</b>` : ""}</span></button>`;
+    if (!w.open) return `<div class="fold">${head}</div>`;
+    const kid = (i) => `<button class="ritem child ${sel && sel.key === i.key ? "on" : ""} ${isUnseen(i) ? "new" : ""}" data-item="${esc(i.key)}" title="${esc(i.title)}">
+        <span class="dot ${dotKind(i)}"></span><span class="nm"><span class="tl">${agentTag(agentOf(i.st || i.pane))}<span class="s strong">${esc(line(i))}</span></span></span>
+        <span class="age">${age(touchTs(i))}${memberState(i) && memberState(i) !== "working" ? `<b class="nxt ${memberState(i)}">${FOLDER_LBL[memberState(i)]}</b>` : ""}</span></button>`;
+    return `<div class="fold">${head}<div class="kids">${u.members.map(kid).join("")}</div></div>`;
+  };
   const defA = defaultAgent(project.name);
   setHTML($("rail"), `<div class="phead"><div class="pname" data-summary="1" title="${esc(project.goal || project.path)}">${esc(project.name)}</div>
       <span class="padd"><button class="padd-new" data-new="${esc(project.name)}" title="New ${esc(agentName(defA))} session · ⌘T" aria-label="New ${esc(agentName(defA))} session">+</button><button class="padd-menu ${menuMode === "newsess" ? "open" : ""}" data-newmenu="1" aria-label="More ways to start a session" aria-haspopup="menu" aria-expanded="${menuMode === "newsess"}"><svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 3.5 L5 6.5 L8 3.5"/></svg></button></span></div>
     <div class="seg" role="tablist"><button role="tab" class="${(railMode[tab] || "sessions") === "sessions" ? "on" : ""}" data-rail="sessions">Sessions</button><button role="tab" class="${railMode[tab] === "files" ? "on" : ""}" data-rail="files">Files</button></div>
     ${railMode[tab] === "files" ? filesRail(project) : `${needs.length ? `<div class="sect needs">Needs you</div>` + needs.map(railRow).join("") : ""}
     <div class="sect">Sessions</div>
-    ${quiet.map(railRow).join("") || `<div class="goal">${needs.length ? "Nothing else open." : "No live sessions."}</div>`}
+    ${(() => { const sg = suggestionsFor(project, its); if (!sg.length) return "";
+      const bar = `<button class="sugbar" data-sugopen="1" aria-expanded="${!!sugOpen[tab]}">${sg.length} group${sg.length === 1 ? "" : "s"} suggested · ${sugOpen[tab] ? "Hide" : "Review"}</button>`;
+      if (!sugOpen[tab]) return bar;
+      return bar + sg.map((grp, n) => `<div class="sugblock"><div class="sughead">Same piece of work? <span class="sugbtns"><button class="ok" data-sugok="${n}">Group</button><button data-sugno="${n}">Not these</button></span></div>`
+        + grp.map((i) => `<div class="sugrow">${agentTag(agentOf(i.st || i.pane))}<span>${esc(i.title)}</span></div>`).join("") + `</div>`).join(""); })()}
+    ${wsUnits(quiet, wsData, sidOf, (i) => !gone(i)).map((u) => u.kind === "folder" ? folderUnit(u, needs) : railRow(u.item)).join("") || `<div class="goal">${needs.length ? "Nothing else open." : "No live sessions."}</div>`}
     ${(() => { const ended = endedFor(project); if (!ended.length) return ""; const open = !!endedOpen[project.name];
       return `<div class="rdiv"></div><button class="sect stoggle" data-endedtoggle="1" aria-expanded="${open}"><span class="caret">${open ? "▾" : "›"}</span>Recently ended (${ended.length})</button>`
         + (open ? ended.map((st) => `<div class="erow" title="${esc(st.last_prompt || "")}"><span class="nm"><span class="tl">${agentTag(agentOf(st))}<span class="t">${esc(titleOf(st))}</span></span><span class="s">ended ${age(st.last_event_at || st.since)} ago</span></span>
@@ -1230,6 +1326,17 @@ document.addEventListener("click", (e) => {
   if (sb) { const ss = sideState(tab); ss.open = true; ss.active = sb.dataset.stab === "file" ? "file" : Number(sb.dataset.stab); render();
     if (typeof ss.active === "number") panes.get(ss.active)?.term.focus(); return; }
   const n = e.target.closest("[data-new]"); if (n) { newSession(n.dataset.new, { agent: n.dataset.agent || null }); return; }
+  if (e.target.closest("[data-sugopen]")) { sugOpen[tab] = !sugOpen[tab]; render(); return; }
+  const so = e.target.closest("[data-sugok]"), sn = e.target.closest("[data-sugno]");
+  if (so || sn) { const pr = projects.find((p) => p.name === tab), grp = pr && suggestionsFor(pr, items(pr))[Number((so || sn).dataset.sugok ?? (so || sn).dataset.sugno)];
+    if (grp) { const ids = grp.map(sidOf);
+      saveWs(so ? addSessions(wsData, tab, ids, "suggested") : { ...wsData, dismissed: [...(wsData.dismissed || []), sugKey(ids)] }); }
+    return; }
+  const wf = e.target.closest("[data-wsfold]"); if (wf) { const w = wsData.workstreams.find((x) => x.id === wf.dataset.wsfold); if (w) saveWs(wsSetOpen(wsData, w.id, !w.open)); return; }
+  const sa = e.target.closest("[data-second]"); if (sa) { const src = selectedItem(tab); menuMode = null; if (src) spawnBeside(src, sa.dataset.second, "second_agent"); render(); return; }
+  const co = e.target.closest("[data-continue]"); if (co) { const src = selectedItem(tab); menuMode = null; if (src) spawnBeside(src, agentOf(src.st || src.pane), "continued"); render(); return; }
+  const gw = e.target.closest("[data-groupwith]"); if (gw) { const src = selectedItem(tab); menuMode = null; if (src && sidOf(src)) saveWs(addSessions(wsData, tab, [sidOf(src), gw.dataset.groupwith], "grouped")); else render(); return; }
+  const wr = e.target.closest("[data-wsremove]"); if (wr) { menuMode = null; saveWs(removeSession(wsData, wr.dataset.wsremove)); return; }
   const c = e.target.closest("[data-close]"); if (c) { rememberPane(Number(c.dataset.close)); closePane(Number(c.dataset.close)); return; }
   const mv = e.target.closest("[data-move]"); if (mv) { moveHere(mv.dataset.move, Number(mv.dataset.pid), mv); return; }
   const rs = e.target.closest("[data-resume]");
@@ -1570,6 +1677,8 @@ async function poll() {
     statuses = next;
     tmuxTitles = titles;
     const rebound = reconcileSessions();
+    joinPendingWorkstreams();
+    await loadSuggestions();
     // Compare cleaned titles for attached panes only. Raw titles include spinner frames.
     const key = sessionKey(statuses, [...panes.values()].map(agentTitle));
     if (rebound || key !== lastPollKey || Date.now() >= transitionAt) {
@@ -1665,6 +1774,7 @@ async function attachExisting() {
   invoke("set_appearance", { pref: appearPref }).catch(() => {});
   applyTheme();
   projects = await invoke("projects");
+  try { wsData = await invoke("load_workstreams"); } catch (e) { console.warn("workstreams need the newer backend; restart the app", e); }
   try { const ds = await invoke("drivers"); if (ds.length) drivers = ds; } catch (e) { console.warn(e); }
   tab = projects.find((p) => !p.archived)?.name ?? "home";
   await poll();

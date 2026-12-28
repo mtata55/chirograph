@@ -150,7 +150,73 @@ def summarise(sid, force=False):
         with open(tmp, "w") as fh:
             fh.write(json.dumps(cur, separators=(",", ":"), ensure_ascii=False))
         os.replace(tmp, spath)
+    pr = project_of(st.get("cwd"))
+    if pr:
+        try: suggest_groups(pr)
+        except Exception as e:
+            with open(os.path.join(HOME, "summaries.jsonl"), "a") as fh:
+                fh.write(json.dumps({"ts": rec["ts"], "suggest_error": str(e)[:200], "project": pr["name"]}) + "\n")
     return rec
+
+
+GROUP_PROMPT = """These are the live sessions in one project. Each line: id, topic, and what it last did.
+Group sessions only when they are clearly about the same piece of work: the same feature, decision,
+document or question. Sessions that merely share a broad theme stay apart. Leave a session out if unsure.
+
+Reply with JSON only, no prose: {{"groups": [["id", "id"], ...]}}
+Each group has at least two ids; an id appears in at most one group. Use the ids exactly as given.
+
+{lines}
+"""
+
+
+def project_of(cwd):
+    try:
+        projects = json.load(open(os.path.join(HOME, "projects.json")))
+    except Exception:
+        return None
+    hits = [p for p in projects if cwd and (cwd == p["path"] or cwd.startswith(p["path"].rstrip("/") + "/"))]
+    return max(hits, key=lambda p: len(p["path"]), default=None)
+
+
+def suggest_groups(project):
+    """Propose groups from topics (D-050): suggestions only, for Meheryar to confirm in the rail. Runs on topics
+    and summaries, never transcripts, and only when the project's set of topics has changed."""
+    week_ago = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 7 * 86400))
+    rows = []
+    for f in glob.glob(os.path.join(HOME, "status", "*.json")):
+        try: st = json.load(open(f))
+        except Exception: continue
+        if st.get("who") in ("ended", None) or not st.get("topic") or (st.get("last_event_at") or "") < week_ago: continue
+        pr = project_of(st.get("cwd"))
+        if pr and pr["name"] == project["name"]:
+            rows.append((st["session_id"], st["topic"], st.get("summary", "")))
+    path = os.path.join(HOME, "suggestions.json")
+    with open(path + ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try: data = json.load(open(path))
+        except Exception: data = {}
+        sig = "|".join(sorted(f"{sid}:{topic}" for sid, topic, _ in rows))
+        if data.get(project["name"], {}).get("sig") == sig: return None
+        groups = []
+        if len(rows) >= 2:
+            short = {sid[:8]: sid for sid, _, _ in rows}
+            lines = "\n".join(f"{sid[:8]} | {topic} | {summary}" for sid, topic, summary in rows)
+            env = dict(os.environ, CHIROGRAPH_SUMMARY="1")
+            r = subprocess.run(["claude", "-p", "--model", "claude-haiku-5-5"], input=GROUP_PROMPT.format(lines=lines),
+                               capture_output=True, text=True, timeout=150, cwd=RUN_DIR, env=env)
+            m = re.findall(r"\{[\s\S]*\"groups\"[\s\S]*\}", r.stdout)
+            if m:
+                seen = set()
+                for g in json.loads(m[-1]).get("groups", []):
+                    ids = [short[x] for x in g if x in short and x not in seen]
+                    seen.update(x for x in g if x in short)
+                    if len(ids) >= 2: groups.append(ids)
+        data[project["name"]] = {"sig": sig, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "groups": groups}
+        tmp = path + ".%d.tmp" % os.getpid()
+        with open(tmp, "w") as fh: json.dump(data, fh, indent=1)
+        os.replace(tmp, path)
+    return groups
 
 
 def live_idle():
@@ -171,6 +237,9 @@ if __name__ == "__main__":
             st = json.load(open(f))
             if st.get("topic"):
                 print(f"{st['session_id'][:8]} {st.get('agent','?'):6} {st.get('next',''):9} {st['topic']} | {st.get('summary','')}")
+    elif args[:1] == ["--suggest"] and len(args) > 1:
+        pr = next((p for p in json.load(open(os.path.join(HOME, "projects.json"))) if p["name"] == args[1]), None)
+        print(json.dumps(suggest_groups(pr) if pr else "no such project"))
     elif args[:1] == ["--all"]:
         for sid in live_idle():
             r = summarise(sid)

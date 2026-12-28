@@ -156,6 +156,29 @@
     .ritem .age { font:11px var(--mono); display:flex; flex-direction:column; align-items:flex-end; gap:3px; align-self:flex-start; margin-top:2px; }
     /* Whose move, from the turn summary (D-049): a fixed column, so it is never cut off with the text */
     .ritem .nxt { font:600 10.5px var(--sans); color:var(--ink); white-space:nowrap; } .ritem .nxt.done { color:var(--mute); font-weight:500; }
+    /* Workstream folders (D-050): two or more live sessions on one piece of work */
+    .ritem .nxt.needs { color:var(--st-amber); } .ritem .nxt.working { color:var(--blue); font-weight:500; }
+    .fold { margin:2px 0; }
+    .ritem.fh .chev { flex:none; width:10px; height:10px; color:var(--mute); align-self:flex-start; margin:5px 0 0 -1px; transition:transform .15s; }
+    .ritem.fh .chev.o { transform:rotate(90deg); }
+    .ritem.fh .t { font-weight:600; }
+    .ritem .cnt { flex:none; font:600 10.5px var(--sans); color:var(--mute); background:var(--sel); border-radius:999px; padding:1px 6px; }
+    .ritem .vs { display:flex; flex-direction:column; gap:2px; margin-top:2px; }
+    .ritem .vs .v { display:flex; align-items:center; gap:5px; font-size:11px; color:var(--ink2); min-width:0; }
+    .ritem .vs .v > span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+    .sugbar { display:block; width:calc(100% - 8px); margin:4px 4px 6px; padding:6px 9px; border:1px dashed #B8C7E6; border-radius:8px; background:transparent; color:#3D5A99; font:500 12px var(--sans); text-align:left; cursor:pointer; }
+    .sugbar:hover { background:#EAF0FB; }
+    .sugblock { margin:0 4px 8px; padding:6px 8px 7px; border:1px dashed #B8C7E6; border-radius:8px; }
+    .sughead { display:flex; align-items:center; justify-content:space-between; font-size:11px; color:#3D5A99; margin-bottom:4px; }
+    .sugbtns { display:flex; gap:5px; } .sugbtns button { font:600 11px var(--sans); padding:2px 8px; border-radius:6px; border:none; background:var(--card); box-shadow:0 0 0 .5px #0002; cursor:pointer; }
+    .sugbtns button.ok { background:var(--blue); color:#fff; box-shadow:none; }
+    .sugrow { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--ink2); padding:2px 0; min-width:0; } .sugrow span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    :root[data-theme="dark"] .sugbar, :root[data-theme="dark"] .sugblock { border-color:#3D4F73; color:#9DB4E6; } :root[data-theme="dark"] .sughead { color:#9DB4E6; }
+    .kids { position:relative; margin-left:12px; padding-left:8px; }
+    .kids::before { content:""; position:absolute; left:0; top:2px; bottom:6px; width:1.5px; background:var(--line); border-radius:1px; }
+    .ritem.child { padding:5px 8px; min-height:0; }
+    .ritem.child .tl { align-items:flex-start; } .ritem.child .agicon, .ritem.child .agtag { margin-top:1px; }
+    .ritem.child .s.strong { color:var(--ink2); font-size:12px; }
     .dot { width:8px; height:8px; border-radius:50%; flex:0 0 8px; }
 
     .ritem.new .t { font-weight:600; }
