@@ -28,6 +28,10 @@ test("PID-less sessions need unique evidence", () => {
   assert.equal(match([a], [st, {...st, session_id:"second"}]).size, 0);
   assert.equal(sessionWho(st, null, false), "agent");
   assert.equal(sessionWho(st, {exited:true}, false), "dead");
+  // An agent that never reports its end (Antigravity): its process exiting is the end, not a crash.
+  const gone = { who: "me", alive: false };
+  assert.equal(sessionWho(gone, null, true), "dead");
+  assert.equal(sessionWho(gone, null, true, false), "ended");
 });
 
 test("longest configured root wins, including secondary folders", () => {
@@ -69,3 +73,17 @@ test("⌘↑/⌘↓ follow the rail, wrap, and skip ended and dead sessions", ()
   assert.equal(stepSession([], null, 1), null);
   assert.equal(stepSession([rows[1]], null, 1), null);
 });
+
+test("a newer session in the pane's own process supersedes one that never ended", () => {
+  const p = { id: 1, agent: "claude", project: "p", pid: 42, sid: "first" };
+  const first = { who: "me", session_id: "first", pid: 42, started_at: "2026-12-28T06:04:25Z" };
+  const second = { who: "me", session_id: "second", pid: 42, started_at: "2026-12-28T10:10:46Z" };
+  const elsewhere = { who: "me", session_id: "other", pid: 99, started_at: "2026-12-28T11:00:00Z" };
+  for (const sts of [[first, second, elsewhere], [elsewhere, second, first]]) {
+    const q = {...p};
+    assert.equal(match([q], sts).get(q), "second");
+    q.sid = "second";
+    assert.equal(match([q], sts).size, 0, "the older session never takes the pane back");
+  }
+});
+

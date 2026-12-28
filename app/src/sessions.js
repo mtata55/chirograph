@@ -11,12 +11,16 @@ export function locate(projects, path) {
   return best;
 }
 
-export function sessionWho(st, pane, hasPid) {
+// `reportsEnd`: the agent's driver declares session_end. For one that does, a dead process without an end event is
+// a crash worth showing ("dead"); for one that doesn't (Antigravity), a dead process is simply how its sessions end.
+export function sessionWho(st, pane, hasPid, reportsEnd = true) {
   const alive = hasPid ? st.alive : pane ? !pane.exited : null;
-  return st.who === "ended" ? "ended" : alive === false ? "dead" : st.who;
+  return st.who === "ended" ? "ended" : alive === false ? (reportsEnd ? "dead" : "ended") : st.who;
 }
 
-// Return changes only. A live PID supersedes an ended binding after /clear.
+// Return changes only. A live PID supersedes an ended binding after /clear, and for agents that report a PID a
+// newer session in the pane's own process supersedes the bound one even if it never ended: one process holds one
+// conversation at a time, and some agents (Antigravity) report no session end when a new conversation starts.
 // For agents without PIDs only accept an unambiguous match in both directions.
 export function reconcile(panes, statuses, caps, projectOf) {
   const live = panes.filter(p => !p.exited && p.id != null && caps(p.agent).length);
@@ -29,8 +33,11 @@ export function reconcile(panes, statuses, caps, projectOf) {
     const agent = agentOf(st), pid = caps(agent).includes("pid");
     const started = Date.parse(st.started_at || st.since || "");
     const candidates = live.filter(p => {
-      if (p.agent !== agent || (p.sid && bySid.get(p.sid)?.who !== "ended")) return false;
-      if (pid) return st.alive !== false && st.pid && p.pid === st.pid;
+      if (p.agent !== agent) return false;
+      const cur = p.sid && bySid.get(p.sid);
+      if (pid) return st.alive !== false && st.pid && p.pid === st.pid
+        && (!cur || cur.who === "ended" || Date.parse(cur.started_at || cur.since || "") < started);
+      if (p.sid && cur?.who !== "ended") return false;
       return projectOf(st.cwd)?.name === p.project && p.startedAt <= started + 2000
         && (!p.sid || started >= Date.parse(bySid.get(p.sid).last_event_at));
     });

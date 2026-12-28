@@ -64,7 +64,7 @@ function swRows(q) {
   if (words.length) for (const st of statuses) {
     const sid = st.session_id, agent = agentOf(st), p = projectOf(st.cwd);
     if (!p || live.has(sid) || !caps(agent).includes("resume")) continue;
-    if (!["ended", "dead"].includes(sessionWho(st, null, caps(agent).includes("pid")))) continue;
+    if (!["ended", "dead"].includes(sessionWho(st, null, caps(agent).includes("pid"), caps(agent).includes("session_end")))) continue;
     const excerpt = sessionMatch(words, `${titleOf(st)} ${p.name} ${agent}`, sw.history.get(sid));
     if (excerpt !== null) past.push({ kind: "resume", p, st, excerpt });
   }

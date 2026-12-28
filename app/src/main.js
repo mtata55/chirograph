@@ -181,12 +181,20 @@ export const itemCache = new Map();
 export function items(project) {
   if (itemCache.has(project)) return itemCache.get(project);
   const out = [], claimed = new Set();
+  // A session whose process now runs a newer session in one of our panes is over, even if its agent never said so
+  // (Antigravity reports no session end when a new conversation starts): reconcile() gave the pane to the newer one.
+  const bound = [...panes.values()].filter(p => !p.exited && p.pid && p.sid);
+  const startOf = (st) => Date.parse(st?.started_at || st?.since || "");
+  const superseded = (st) => caps(agentOf(st)).includes("pid") && st.pid && bound.some(p => p.pid === st.pid
+    && p.sid !== st.session_id && startOf(statuses.find(s => s.session_id === p.sid)) > startOf(st));
   for (const st of statuses) {
     if (projectOf(st.cwd) !== project) continue;
     const pane = [...panes.values()].find(p => p.sid && p.sid === st.session_id);
-    if (st.who === "ended" && !pane) continue;                 // ended outside the app: drop
+    const c = caps(agentOf(st));
+    const who = sessionWho(st, pane, c.includes("pid"), c.includes("session_end"));
+    if (who === "ended" && !pane) continue;                    // ended outside the app: drop
+    if (!pane && superseded(st)) continue;                     // replaced in its own process: drop
     if (pane) claimed.add(pane.key);
-    const who = sessionWho(st, pane, caps(agentOf(st)).includes("pid"));
     out.push({ key: pane ? "pane:" + pane.key : "sid:" + st.session_id, st, pane, who, since: st.since, title: titleOf(st, pane) });
   }
   for (const p of panes.values()) {
@@ -483,8 +491,8 @@ export function render() {
         + (open ? ended.map((st) => `<div class="erow" title="${esc(st.last_prompt || "")}"><span class="nm"><span class="tl">${agentTag(agentOf(st))}<span class="t">${esc(titleOf(st))}</span></span><span class="s">ended ${age(st.last_event_at || st.since)} ago</span></span>
         <button class="rbtn" data-resume="${esc(st.session_id)}">Resume</button></div>`).join("") : ""); })()}`}
     <div class="railfoot"><button class="rfbtn" data-viewer="1" title="${fileFor(tab) ? "Show the files open beside this session" : "Pick a file to read beside this session"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 H14 L19 8.5 V20.5 H6 Z"/><path d="M14 3.5 V8.5 H19"/><path d="M9 13 H16 M9 16.5 H14"/></svg><span>${fileFor(tab) ? "Show viewer" : "Open viewer"}</span>${fileFor(tab) ? "" : `<span class="mk">⌘P</span>`}</button>
-    ${termDriver() ? `<button class="rfbtn" data-term="1" title="A shell in the side panel, beside ${sel?.pane ? "this session, in its folder" : "the project summary"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10 L10.5 12.5 L7.5 15"/><path d="M12.5 15.5 H16.5"/></svg><span>${termsHere(project.name).length ? "Show terminal" : "Open terminal"}</span><span class="mk">⌃\`</span></button>` : ""}
-    <button class="rfbtn" data-browser="1" title="${browserDocked ? "Restore Chirograph to full width (keeps Chrome tabs open)" : "Dock Google Chrome on the right 40% beside Chirograph"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.8 12 H20.2"/><path d="M12 3.5 C14.6 6 14.6 18 12 20.5 C9.4 18 9.4 6 12 3.5 Z"/></svg><span>${browserDocked ? "Undock Chrome" : "Dock Chrome"}</span><span class="mk">⌘B</span></button></div>`);
+    ${termDriver() ? `<button class="rfbtn" data-term="1" title="A shell in the side panel, beside ${sel?.pane ? "this session, in its folder" : "the project summary"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10 L10.5 12.5 L7.5 15"/><path d="M12.5 15.5 H16.5"/></svg><span>${termsHere(project.name).length ? "Show terminal" : "Open terminal"}</span><span class="mk">⌃<span class="tick">\`</span></span></button>` : ""}
+    <button class="rfbtn" data-browser="1" title="${browserDocked ? "Restore Chirograph to full width (keeps Chrome tabs open)" : "Dock Google Chrome on the right half beside Chirograph"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.8 12 H20.2"/><path d="M12 3.5 C14.6 6 14.6 18 12 20.5 C9.4 18 9.4 6 12 3.5 Z"/></svg><span>${browserDocked ? "Undock Chrome" : "Dock Chrome"}</span><span class="mk">⌘B</span></button></div>`);
 
   // side panel: file viewer + this session's terminals, as tabs
   const ss = sideState(tab), terms = termsHere(tab), vf = fileFor(tab), vrel = vf?.rel, fset = fileSets.get(ownerOf(tab));

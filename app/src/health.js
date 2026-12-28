@@ -1,7 +1,7 @@
 // Health and stopped sessions: tab stepping and the idle group.
 import { age, H72, HOT_SECS, millis, secs, STOP_HOT, stopped } from "./refresh.js";
-import { stepSession } from "./sessions.js";
-import { $, items, LBL, panes, projectOf, railOrder, render, selMap, setMenuMode, setTab, statuses, stripOrder, tab } from "./main.js";
+import { agentOf, sessionWho, stepSession } from "./sessions.js";
+import { $, caps, items, LBL, panes, projectOf, railOrder, render, selMap, setMenuMode, setTab, statuses, stripOrder, tab } from "./main.js";
 
 // ---------- health & stopped (design board: Tab health / Tabs grouped by state) ----------
 // ⌘↑ / ⌘↓: previous / next session in this project, in the rail's order. Text fields keep the Mac meaning
@@ -62,7 +62,8 @@ export const healthMark = (x) => x.ageing.length ? `<span class="hp ${x.red ? "r
 // Sessions in this project that ended in the last 14 days and aren't open in a pane: resumable.
 export function endedFor(project) {
   const open = new Set([...panes.values()].filter((p) => !p.exited).map((p) => p.sid).filter(Boolean));
-  return statuses.filter((st) => st.who === "ended" && projectOf(st.cwd) === project && !open.has(st.session_id)
+  const ended = (st) => { const c = caps(agentOf(st)); return sessionWho(st, null, c.includes("pid"), c.includes("session_end")) === "ended"; };
+  return statuses.filter((st) => ended(st) && projectOf(st.cwd) === project && !open.has(st.session_id)
       && secs(st.last_event_at || st.since) < HOT_SECS)
     .sort((a, b) => (b.last_event_at || "").localeCompare(a.last_event_at || "")).slice(0, 8);
 }

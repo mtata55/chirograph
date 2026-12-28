@@ -512,7 +512,10 @@
     #rail .railfoot { margin-top:auto; padding-top:12px; }
     .rfbtn { display:flex; align-items:center; gap:10px; width:100%; min-height:34px; padding:6px 10px; border:none; border-radius:8px; background:none; color:var(--ink2); cursor:pointer; font-size:13px; text-align:left; }
     .rfbtn span:first-of-type { flex:1; }
-    .rfbtn .mk { color:var(--mute); font-size:12px; }
+    /* Shortcuts as keycaps, so they read at a glance; the backtick is tiny in any face, so it gets its own size. */
+    .rfbtn .mk { color:var(--ink2); font:500 12px/1 -apple-system, BlinkMacSystemFont, sans-serif; padding:3px 6px 2px; border:1px solid rgba(0,0,0,.14); border-bottom-width:2px; border-radius:5px; background:rgba(255,255,255,.7); letter-spacing:.5px; }
+    :root[data-theme="dark"] .rfbtn .mk { border-color:rgba(255,255,255,.18); background:rgba(255,255,255,.06); }
+    .rfbtn .mk .tick { font-size:17px; font-weight:700; line-height:0; vertical-align:-5px; margin-left:1px; }
     .rfbtn:hover { background:#E8E8ED; color:var(--ink); }
     #archmenu .mi.danger { color:#D70015; } #archmenu .mi.danger:hover { background:#D70015; color:#fff; }
     :root[data-theme="dark"] .padd button:hover, :root[data-theme="dark"] .padd .padd-menu.open, :root[data-theme="dark"] #rail .stoggle:hover, :root[data-theme="dark"] .rfbtn:hover { background:#333336; }
