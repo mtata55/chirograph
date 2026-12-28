@@ -23,7 +23,8 @@ def events(home):
     for line in (home / "events.jsonl").read_text().splitlines():
         try: e = json.loads(line)
         except ValueError: continue
-        if e.get("ts", "") >= START and e.get("agent") in AGENTS:
+        # StatusLine events come from antigravity-statusline.sh, which runs only the Python hook.
+        if e.get("ts", "") >= START and e.get("agent") in AGENTS and e.get("event") != "StatusLine":
             out.append(e)
     return out
 
@@ -45,7 +46,8 @@ for k in list(only_shadow)[:3]: print("  only helper:", k[:300])
 
 started = {e["session_id"] for e in shadow if e.get("type") == "session_start"}
 bad = []
-for sid in sorted(started):
+fed = {json.loads(l)["session_id"] for l in (MAIN / "events.jsonl").read_text().splitlines() if '"event":"StatusLine"' in l}
+for sid in sorted(started - fed):
     a, b = MAIN / "status" / f"{sid}.json", SHADOW / "status" / f"{sid}.json"
     if not (a.exists() and b.exists()): continue
     norm = lambda p: {k: v for k, v in json.loads(TS.sub("T", p.read_text())).items() if k not in ("summary", "summary_for", "topic", "next", "cc_status", "cc_name")}

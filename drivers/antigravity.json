@@ -13,7 +13,9 @@
   "capabilities": [
     "prompt",
     "tool",
+    "permission",
     "turn_end",
+    "interrupt",
     "resume",
     "pid"
   ],
@@ -76,6 +78,14 @@
           "USER_CANCELED": "interrupt"
         },
         "default": "turn_end"
+      },
+      "StatusLine": {
+        "by": "chirographState",
+        "values": {
+          "waiting": "permission",
+          "idle": "interrupt"
+        },
+        "default": null
       }
     },
     "fields": {

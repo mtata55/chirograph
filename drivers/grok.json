@@ -13,7 +13,9 @@
   "capabilities": [
     "prompt",
     "tool",
+    "permission",
     "turn_end",
+    "interrupt",
     "session_end",
     "resume"
   ],
@@ -42,6 +44,7 @@
         "Notification",
         "Stop",
         "StopFailure",
+        "StopCancelled",
         "SessionEnd"
       ],
       "timeout": 5
@@ -65,6 +68,14 @@
         "default": "turn_end"
       },
       "StopFailure": "turn_end",
+      "StopCancelled": "interrupt",
+      "Notification": {
+        "by": "notificationType",
+        "values": {
+          "permission_prompt": "permission"
+        },
+        "default": null
+      },
       "SessionEnd": "session_end"
     },
     "fields": {
@@ -75,7 +86,11 @@
       "tool": "tool_name",
       "source": "source",
       "reason": "reason",
-      "message": "tool_input.description",
+      "message": [
+        "tool_input.description",
+        "message"
+      ],
+      "notification_type": "notificationType",
       "stop_hook_active": "stop_hook_active",
       "path": [
         "tool_input.file_path",
