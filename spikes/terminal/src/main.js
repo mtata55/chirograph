@@ -119,7 +119,10 @@ let drivers = [{ name: "claude" }];   // installed agent drivers (D-019); refres
 const FAMILY_TINT = { anthropic: "fam-anthropic", openai: "fam-openai", google: "fam-google" };
 // A driver with an icon (drivers/icons/*.svg, checked by the Rust side) shows it, like Rex's tabs; one without shows its name.
 const agentTag = (name) => { const d = drivers.find((x) => x.name === name);
-  if (d?.icon) return `<span class="agicon" title="${esc(name)} session" aria-label="${esc(name)}">${d.icon}</span>`;
+  // A one-colour icon (currentColor) is inlined so it follows the theme. A coloured one is drawn as an image:
+  // its gradients, masks and filters use ids, which would collide when the same icon appears in several tabs.
+  if (d?.icon) return `<span class="agicon" title="${esc(name)} session" aria-label="${esc(name)}">${d.icon.includes("currentColor") ? d.icon
+    : `<img alt="" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(d.icon)}">`}</span>`;
   const fam = d?.family || (name === "claude" ? "anthropic" : "");
   return `<span class="agtag ${FAMILY_TINT[fam] || ""}" title="${esc(name)} session">${esc(name)}</span>`; };
 const caps = (name) => drivers.find((d) => d.name === name)?.capabilities || (name === "claude" ? ["resume", "pid"] : []);

@@ -383,10 +383,13 @@ fn driver_icon(dir: &std::path::Path, rel: &str) -> Option<String> {
     let svg = std::fs::read_to_string(dir.join("icons").join(name)).ok()?;
     if svg.len() > 16_000 { return None }
     let lower = svg.to_ascii_lowercase();
-    if ["script", "href", "javascript:", "url(", "foreignobject", "<style", "<!"].iter().any(|b| lower.contains(b)) { return None }
+    if ["script", "href", "javascript:", "foreignobject", "<style", "<!"].iter().any(|b| lower.contains(b)) { return None }
+    // Coloured logos reference their own gradients, masks and filters; any other url() could load something.
+    if lower.split("url(").skip(1).any(|rest| !rest.trim_start_matches(['"', '\'']).starts_with('#')) { return None }
     let tags_ok = lower.split('<').skip(1).all(|t| {
         let tag: String = t.trim_start_matches('/').chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
-        ["svg", "g", "path", "circle", "rect", "title"].contains(&tag.as_str())
+        ["svg", "g", "path", "circle", "rect", "title", "defs", "lineargradient", "radialgradient", "stop", "mask",
+         "filter", "feblend", "feflood", "fegaussianblur"].contains(&tag.as_str())
     });
     let attrs_ok = !lower.split(|c: char| c.is_whitespace()).any(|w| w.starts_with("on"));
     (tags_ok && attrs_ok && lower.trim_start().starts_with("<svg")).then_some(svg)
@@ -1194,8 +1197,12 @@ mod tests {
         w("onload.svg", r#"<svg onload="alert(1)"><path d="M0 0"/></svg>"#);
         w("link.svg", r#"<svg><a href="x"><path d="M0 0"/></a></svg>"#);
         w("img.svg", r#"<svg><image xlink:href="data:x"/></svg>"#);
+        w("grad.svg", r##"<svg><defs><linearGradient id="g"><stop stop-color="#f00"/></linearGradient></defs><path d="M0 0" fill="url(#g)"/></svg>"##);
+        w("remote.svg", r#"<svg><path d="M0 0" fill="url(https://x.io/a)"/></svg>"#);
+        w("quoted.svg", r#"<svg><path d="M0 0" style="fill:url('data:x')"/></svg>"#);
         assert!(super::driver_icon(&dir, "icons/ok.svg").is_some());
-        for bad in ["icons/script.svg", "icons/onload.svg", "icons/link.svg", "icons/img.svg", "icons/../ok.svg", "ok.svg", "icons/missing.svg", "/etc/passwd"] {
+        assert!(super::driver_icon(&dir, "icons/grad.svg").is_some());
+        for bad in ["icons/remote.svg", "icons/quoted.svg", "icons/script.svg", "icons/onload.svg", "icons/link.svg", "icons/img.svg", "icons/../ok.svg", "ok.svg", "icons/missing.svg", "/etc/passwd"] {
             assert!(super::driver_icon(&dir, bad).is_none(), "{bad} should be refused");
         }
         // the shipped icons pass
