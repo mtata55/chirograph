@@ -284,7 +284,7 @@ fn valid_tmux_name(n: &str) -> bool {
 }
 
 /// Agent sessions still running in tmux, for re-attaching after an app restart.
-#[tauri::command]
+#[tauri::command(async)]
 fn tmux_sessions() -> Vec<serde_json::Value> {
     let Ok(out) = tmux(&["list-sessions", "-F", "#{session_name}\t#{pane_pid}\t#{@cg_meta}"]) else { return vec![] };
     out.lines().filter_map(|l| {
@@ -298,7 +298,7 @@ fn tmux_sessions() -> Vec<serde_json::Value> {
 
 /// The title each agent pane has set for itself (OSC 0/2, kept by tmux as pane_title), by tmux session name.
 /// One tmux call; polled with the session list so the rail can name sessions the way the agent does.
-#[tauri::command]
+#[tauri::command(async)]
 fn tmux_titles() -> std::collections::HashMap<String, String> {
     let Ok(out) = tmux(&["list-panes", "-a", "-F", "#{session_name}\t#{pane_title}\t#{host}\t#{host_short}"]) else { return Default::default() };
     out.lines().filter_map(|l| {
@@ -366,7 +366,7 @@ fn build_agent_command(mode: &str, driver_for: &dyn Fn(&str) -> Result<serde_jso
 }
 
 /// Installed drivers, for the UI: name, family, capabilities, and whether the agent has its own session picker.
-#[tauri::command]
+#[tauri::command(async)]
 fn drivers() -> Vec<serde_json::Value> {
     let mut out = vec![];
     let Ok(rd) = std::fs::read_dir(drivers_dir()) else { return out };
@@ -410,7 +410,7 @@ fn wb_home() -> std::path::PathBuf {
 
 /// Projects from ~/.chirograph/projects.json, the user's own list (D-041: user data never ships in the repo).
 /// First run starts empty; folders are added from the Chirograph menu or "+".
-#[tauri::command]
+#[tauri::command(async)]
 fn projects() -> Result<serde_json::Value, String> {
     let f = wb_home().join("projects.json");
     if !f.exists() {
@@ -418,12 +418,27 @@ fn projects() -> Result<serde_json::Value, String> {
         std::fs::create_dir_all(wb_home()).map_err(|e| e.to_string())?;
         std::fs::write(&f, serde_json::to_string_pretty(&seed).unwrap()).map_err(|e| e.to_string())?;
     }
-    serde_json::from_str(&std::fs::read_to_string(&f).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    read_cached(&f)
+}
+
+/// projects.json is read on every poll and every file request (resolve_in_project), so it's parsed once and kept
+/// until the file's modification time or size changes. Any writer, the app's or a hand edit, invalidates it.
+fn read_cached(f: &std::path::Path) -> Result<serde_json::Value, String> {
+    static CACHE: Mutex<Option<(std::path::PathBuf, std::time::SystemTime, u64, serde_json::Value)>> = Mutex::new(None);
+    let md = std::fs::metadata(f).map_err(|e| e.to_string())?;
+    let (mtime, len) = (md.modified().map_err(|e| e.to_string())?, md.len());
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((p, m, l, v)) = cache.as_ref() {
+        if p == f && *m == mtime && *l == len { return Ok(v.clone()) }
+    }
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(f).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    *cache = Some((f.to_path_buf(), mtime, len, v.clone()));
+    Ok(v)
 }
 
 /// Read a JSON file under ~/.chirograph so new data features need only a frontend change (hot reload),
 /// not a Rust restart. Only `.json`, only inside that folder: no absolute paths, no `..`.
-#[tauri::command]
+#[tauri::command(async)]
 fn read_json(rel: String) -> Result<serde_json::Value, String> {
     let ok = !rel.is_empty() && rel.ends_with(".json") && !rel.starts_with('/')
         && rel.split('/').all(|seg| !seg.is_empty() && seg != ".." && seg != ".")
@@ -433,18 +448,18 @@ fn read_json(rel: String) -> Result<serde_json::Value, String> {
     serde_json::from_str(&t).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn take_requests(since: u64) -> Result<Vec<serde_json::Value>, String> {
     requests::pending(since)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn answer_request(token: String, answer: serde_json::Value) -> Result<(), String> {
     requests::answer(&token, &answer)
 }
 
 /// List file names (not contents) in a folder under ~/.chirograph, same path rules.
-#[tauri::command]
+#[tauri::command(async)]
 fn list_dir(rel: String) -> Result<Vec<String>, String> {
     let ok = !rel.starts_with('/') && rel.split('/').all(|seg| !seg.is_empty() && seg != ".." && seg != ".")
         && rel.chars().all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c));
@@ -481,7 +496,7 @@ const SKIP_DIRS: &[&str] = &[".git", "node_modules", ".venv", "venv", "__pycache
 #[derive(Serialize)]
 struct Entry { name: String, dir: bool, size: u64 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn fs_list(root: String, rel: String) -> Result<Vec<Entry>, String> {
     let dir = resolve_in_project(&root, &rel)?;
     let mut out: Vec<Entry> = std::fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten().filter_map(|e| {
@@ -503,7 +518,7 @@ fn mtime_ms(md: &std::fs::Metadata) -> u64 {
     md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn fs_read(root: String, rel: String) -> Result<FileView, String> {
     let f = resolve_in_project(&root, &rel)?;
     let md = std::fs::metadata(&f).map_err(|e| e.to_string())?;
@@ -599,14 +614,14 @@ fn serve_file(path: &str, range: Option<&str>) -> (u16, Vec<(&'static str, Strin
     (200, headers, body)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn fs_stat(root: String, rel: String) -> Result<serde_json::Value, String> {
     let f = resolve_in_project(&root, &rel)?;
     let md = std::fs::metadata(&f).map_err(|e| e.to_string())?;
     Ok(serde_json::json!({ "size": md.len(), "mtime": mtime_ms(&md), "dir": md.is_dir() }))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn fs_mtime(root: String, rel: String) -> Result<u64, String> {
     let f = resolve_in_project(&root, &rel)?;
     Ok(mtime_ms(&std::fs::metadata(&f).map_err(|e| e.to_string())?))
@@ -843,7 +858,7 @@ async fn search_prompts(words: Vec<String>) -> Result<std::collections::HashMap<
 }
 
 /// All hook status files, each annotated with `alive` (pid liveness; null if no pid recorded).
-#[tauri::command]
+#[tauri::command(async)]
 fn sessions() -> Vec<serde_json::Value> {
     let mut out = vec![];
     let Ok(rd) = std::fs::read_dir(wb_home().join("status")) else { return out };
@@ -952,7 +967,7 @@ fn open_external(url: String) -> Result<(), String> {
 }
 
 /// Sessions open in the app, so a relaunch (e.g. after a rebuild) can resume them.
-#[tauri::command]
+#[tauri::command(async)]
 fn load_open() -> serde_json::Value {
     std::fs::read_to_string(wb_home().join("open.json")).ok()
         .and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(serde_json::json!([]))
@@ -967,7 +982,7 @@ fn save_open(list: serde_json::Value) -> Result<(), String> {
 }
 
 /// Workstreams (Phase 1): which sessions belong together, kept in the home so its git history covers them.
-#[tauri::command]
+#[tauri::command(async)]
 fn load_workstreams() -> Result<serde_json::Value, String> {
     let f = wb_home().join("workstreams.json");
     if !f.exists() { return Ok(serde_json::json!({ "workstreams": [] })) }
@@ -1198,6 +1213,18 @@ mod tests {
         assert!(b("shell").unwrap().is_none());
         assert!(b("resume:claude:abc;rm -rf ~").is_err(), "shell injection via session id");
         assert!(b("start:nope").is_err(), "unknown agent");
+    }
+
+    #[test]
+    fn cached_json_follows_the_file() {
+        let f = std::env::temp_dir().join(format!("cg-cache-{}.json", std::process::id()));
+        std::fs::write(&f, r#"[{"name":"a"}]"#).unwrap();
+        assert_eq!(super::read_cached(&f).unwrap()[0]["name"], "a");
+        assert_eq!(super::read_cached(&f).unwrap()[0]["name"], "a");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        std::fs::write(&f, r#"[{"name":"bb"}]"#).unwrap();
+        assert_eq!(super::read_cached(&f).unwrap()[0]["name"], "bb");
+        std::fs::remove_file(f).unwrap();
     }
 
     #[test]
