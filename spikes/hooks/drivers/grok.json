@@ -29,7 +29,23 @@
   },
   "hooks": {
     "tier": "shell",
-    "install": "~/.grok/hooks/chirograph.json",
+    "install": {
+      "file": "~/.grok/hooks/chirograph.json",
+      "format": "nested",
+      "events": [
+        "SessionStart",
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PostToolUse",
+        "PostToolUseFailure",
+        "PermissionDenied",
+        "Notification",
+        "Stop",
+        "StopFailure",
+        "SessionEnd"
+      ],
+      "timeout": 5
+    },
     "hook_env": "GROK_HOOK_EVENT",
     "events": {
       "SessionStart": "session_start",

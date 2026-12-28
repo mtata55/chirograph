@@ -184,3 +184,24 @@ class Hooks(unittest.TestCase):
                 r = subprocess.run([HERE / "chirograph-run", "agy login"], env=env, capture_output=True, text=True)
             self.assertEqual(r.returncode, code)
             self.assertIn(text, r.stdout + r.stderr)
+
+    def test_install_touches_only_its_own_entries(self):
+        import importlib.machinery, importlib.util
+        loader = importlib.machinery.SourceFileLoader("installer", str(HERE / "install"))
+        spec = importlib.util.spec_from_loader("installer", loader)
+        inst = importlib.util.module_from_spec(spec); loader.exec_module(inst)
+        theirs = {"matcher": "mcp__x", "hooks": [{"type": "command", "command": "node review.js"}]}
+        stale = {"matcher": "*", "hooks": [{"type": "command", "command": "/old/place/chirograph-hook --driver claude"}]}
+        current = {"model": "x", "hooks": {"PreToolUse": [theirs, stale], "Obsolete": [stale]}}
+        nested = {"format": "nested", "events": ["PreToolUse", "Stop"], "matcher": {"PreToolUse": "*"}, "timeout": 5}
+        want = inst.desired("claude", nested, current)
+        self.assertEqual(want["model"], "x")
+        self.assertEqual(want["hooks"]["PreToolUse"][0], theirs)
+        self.assertEqual(want["hooks"]["PreToolUse"][1]["hooks"][0]["command"], f"{inst.HERE}/chirograph-hook --driver claude")
+        self.assertNotIn("Obsolete", want["hooks"])
+        self.assertEqual(inst.desired("claude", nested, want), want)          # running it twice changes nothing
+        named = {"format": "named", "name": "chirograph", "events": ["Stop", "PreToolUse"], "matcher": {"PreToolUse": ".*"}}
+        got = inst.desired("antigravity", named, {"other": {"enabled": True}})
+        self.assertEqual(got["other"], {"enabled": True})
+        self.assertEqual(got["chirograph"]["PreToolUse"][0]["matcher"], ".*")
+        self.assertNotIn("timeout", got["chirograph"]["Stop"][0])

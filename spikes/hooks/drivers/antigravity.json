@@ -28,7 +28,23 @@
   },
   "hooks": {
     "tier": "shell",
-    "install": "~/.gemini/config/hooks.json",
+    "install": {
+      "file": "~/.gemini/config/hooks.json",
+      "format": "named",
+      "name": "chirograph",
+      "events": [
+        "SessionStart",
+        "PreInvocation",
+        "Stop",
+        "PreToolUse",
+        "PostToolUse"
+      ],
+      "matcher": {
+        "PreToolUse": ".*",
+        "PostToolUse": ".*"
+      },
+      "timeout": 5
+    },
     "event_field": "hookEventName",
     "context_json": {
       "injectSteps": [

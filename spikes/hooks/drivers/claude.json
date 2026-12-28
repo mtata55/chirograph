@@ -60,6 +60,29 @@
       "url": "tool_input.url",
       "command": "tool_input.command",
       "query": "tool_input.query"
+    },
+    "install": {
+      "file": "~/.claude/settings.json",
+      "format": "nested",
+      "events": [
+        "SessionStart",
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PostToolUse",
+        "PostToolUseFailure",
+        "PermissionRequest",
+        "Notification",
+        "Stop",
+        "SessionEnd"
+      ],
+      "matcher": {
+        "PreToolUse": "*",
+        "PostToolUse": "*",
+        "PostToolUseFailure": "*",
+        "PermissionRequest": "*"
+      },
+      "timeout": 5,
+      "statusline": "statusline.sh"
     }
   },
   "tool_kinds": {

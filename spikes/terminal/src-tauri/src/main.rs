@@ -324,10 +324,11 @@ fn tmux_set_meta(name: String, meta: serde_json::Value) -> Result<(), String> {
 
 // ---------- agent drivers (docs/agent-drivers.md) ----------
 
+/// CHIROGRAPH_DRIVERS if set, else the drivers in the source tree this app was built from (D-051), so a clone
+/// works wherever it lives.
 fn drivers_dir() -> std::path::PathBuf {
     if let Ok(d) = std::env::var("CHIROGRAPH_DRIVERS") { return d.into() }
-    let home = std::env::var("HOME").unwrap_or_default();
-    std::path::Path::new(&home).join("Code/chirograph/spikes/hooks/drivers")
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../hooks/drivers")
 }
 
 fn load_driver(name: &str) -> Result<serde_json::Value, String> {

@@ -28,7 +28,24 @@
   },
   "hooks": {
     "tier": "shell",
-    "install": "~/.codex/hooks.json",
+    "install": {
+      "file": "~/.codex/hooks.json",
+      "format": "nested",
+      "events": [
+        "SessionStart",
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PostToolUse",
+        "PermissionRequest",
+        "Stop",
+        "Interrupt",
+        "SessionEnd"
+      ],
+      "timeouts": {
+        "Interrupt": 3,
+        "SessionEnd": 3
+      }
+    },
     "events": {
       "SessionStart": "session_start",
       "UserPromptSubmit": "prompt",
