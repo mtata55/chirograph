@@ -1,3 +1,5 @@
+<img src="app/src-tauri/icons/source.svg" width="96" alt="Chirograph">
+
 # Chirograph
 
 A Mac app that hosts your coding-agent sessions (Claude Code, Codex, Grok Build, Antigravity) in tabs, one tab per project, and tells you which of them needs you.

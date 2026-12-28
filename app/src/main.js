@@ -327,7 +327,9 @@ export function render() {
   stripOrder = ["overview", "home", ...active.map((x) => x.p.name), ...(idleOpen ? idle.map((x) => x.p.name) : activeIdle ? [activeIdle.p.name] : [])];
   const ovBroken = ov.facts ? brokenFloors() : 0;
   // Chirograph's own "Apple menu": the mark opens the Overview (⌘0); the chevron opens the app-level menu.
-  const NIB = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5 L18 10 L12 21.5 L6 10 Z"/><path d="M12 10.5 V16"/><circle cx="12" cy="10" r="1.3" fill="currentColor"/></svg>`;
+  // The Chirograph mark (Counterpart Nib · Breather C, app/src-tauri/icons/source.svg), one colour: the nib with
+  // its cut, straight down, a C bulging left, straight down.
+  const NIB = `<svg width="17" height="17" viewBox="0 0 100 100" aria-hidden="true"><defs><mask id="cg-nib-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="white"/><path d="M 50 0 V 43 A 11 11 0 0 0 50 65 V 100" fill="none" stroke="black" stroke-width="5" stroke-linejoin="round"/></mask></defs><path mask="url(#cg-nib-cut)" fill="currentColor" d="M 34 83 H 66 L 78 55 L 51.6 16.8 Q 50 14.6 48.4 16.8 L 22 55 Z"/></svg>`;
   const ovBtn = `<span class="brand ${tab === "overview" ? "on" : ""} ${menuMode === "brand" ? "open" : ""}"><button class="bmark" data-tab="overview" data-tip="Overview\nAreas and projects · ⌘0" aria-label="Overview">${NIB}${ovBroken ? `<span class="fdot" title="${ovBroken} floor${ovBroken === 1 ? "" : "s"} broken"></span>` : ""}</button><button class="bcaret" data-brandmenu="1" aria-label="Chirograph menu" aria-haspopup="menu" aria-expanded="${menuMode === "brand"}"><svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 3.5 L5 6.5 L8 3.5"/></svg></button></span>`;
   setHTML($("strip"), `<span class="pins" data-tauri-drag-region>${ovBtn}</span>`
     + (active.length ? `<span class="gsep"></span>` + active.map((x) => projTab(x, "actv")).join("") : "")
