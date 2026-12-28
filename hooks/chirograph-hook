@@ -13,6 +13,7 @@ Standard library only, Python 3.9+, because it runs inside whatever environment 
 import fcntl, json, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+DRIVERS = os.path.join(os.path.dirname(HERE), "drivers")   # beside hooks/ (D-051)
 HOME_DIR = os.environ.get("CHIROGRAPH_HOME") or os.path.join(os.path.expanduser("~"), ".chirograph")
 
 # canonical type -> (who, reason); session_start / session_end reasons come from the payload
@@ -159,11 +160,11 @@ def main():
     name = args[args.index("--driver") + 1] if "--driver" in args else "claude"
     if not re.fullmatch(r"[a-z0-9_-]+", name):
         return
-    driver = json.load(open(os.path.join(HERE, "drivers", name + ".json")))
+    driver = json.load(open(os.path.join(DRIVERS, name + ".json")))
     # Some agents also run other agents' hooks (Grok imports ~/.claude/settings.json). A driver may name an
     # environment variable only its own agent's hook processes carry (`hooks.hook_env`); when another driver's
     # is set, that agent is the one running and its own hook records the event, so this one stays quiet.
-    ddir = os.path.join(HERE, "drivers")
+    ddir = DRIVERS
     for fn in sorted(os.listdir(ddir)):
         if fn.endswith(".json") and fn != name + ".json":
             try:

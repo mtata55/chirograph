@@ -89,7 +89,7 @@ def tail(path):
 
 
 def ask(agent_name, prompt):
-    driver = json.load(open(os.path.join(HERE, "drivers", agent_name + ".json")))
+    driver = json.load(open(os.path.join(os.path.dirname(HERE), "drivers", agent_name + ".json")))
     cmd = (driver.get("headless") or "").split()
     if not cmd:
         raise RuntimeError("driver has no headless command")

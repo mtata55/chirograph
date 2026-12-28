@@ -1,10 +1,10 @@
 # build output
 node_modules/
 dist/
-spikes/terminal/src-tauri/target/
-spikes/terminal/src-tauri/gen/
+app/src-tauri/target/
+app/src-tauri/gen/
 # copies of ~/.claude/settings.json made before hook/statusline changes: personal machine config, keep local
-spikes/hooks/settings.json.bak-*
+hooks/settings.json.bak-*
 .DS_Store
 
 # Python hook bytecode

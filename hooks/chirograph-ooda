@@ -58,7 +58,7 @@ def git(root, *args):
 
 
 def identify(statuses):
-    drivers = os.path.join(os.path.dirname(os.path.realpath(__file__)), "drivers")
+    drivers = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "drivers")
     for path in glob.glob(os.path.join(drivers, "*.json")):
         driver = load_json(path) or {}
         sid = os.environ.get(driver.get("session_env") or "")

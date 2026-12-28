@@ -6,8 +6,9 @@ The design as it stands. The reasoning behind each part was settled one ruling a
 A Mac desktop app (Tauri 2) that hosts real coding-agent sessions, such as Claude Code, Codex and Grok Build, in tabs, and tells you which of them needs you. It doesn't replace the agents or their terminals. It routes your attention between them.
 
 ## The pieces
-- **`spikes/terminal`:** the app. A Rust side (`src-tauri/src/main.rs`) owns ptys, tmux, file reads and the session list; the page (`src/main.js`, `index.html`) renders tabs, the rail, terminals (xterm.js) and the file viewer.
-- **`spikes/hooks`:** `chirograph-hook`, the one hook every agent calls, with a driver file per agent in `drivers/`; plus `chirograph-open`, `chirograph-run`, `chirograph-ooda`, `drift.py` and the status line.
+- **`app/`:** the app. A Rust side (`src-tauri/src/main.rs`) owns ptys, tmux, file reads and the session list; the page (`src/main.js`, `index.html`) renders tabs, the rail, terminals (xterm.js) and the file viewer.
+- **`hooks/`:** `chirograph-hook`, the one hook every agent calls; `install`, which writes each agent's hook configuration from its driver; plus `chirograph-open`, `chirograph-run`, `chirograph-ooda`, `drift.py` and the status line.
+- **`drivers/`:** one file per agent, translating its hooks into the event model. Adding an agent is adding a file here.
 - **`docs/agent-drivers.md`:** the driver model in full, including what each supported agent's hooks really send.
 - **The Chirograph home, `~/.chirograph`:** everything about the user. Projects and areas, the event log and status files, open loops, checks for the user's own folders. Never in this repo (D-041).
 

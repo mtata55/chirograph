@@ -44,6 +44,9 @@
       "timeouts": {
         "Interrupt": 3,
         "SessionEnd": 3
+      },
+      "files": {
+        "~/.codex/skills/ooda/SKILL.md": "commands/ooda.md"
       }
     },
     "events": {

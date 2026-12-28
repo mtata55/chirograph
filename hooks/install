@@ -13,6 +13,8 @@ Each driver's `hooks.install` says where its agent reads hooks and in what shape
   matcher     per-event matcher, for events that take one
   timeout     seconds for every handler; `timeouts` overrides it per event; none means the agent's default
   statusline  (Claude) a script in this folder to install as the status line
+  files       {destination: source in the repository}: files written for the agent, such as a slash command, with
+              {{CHIROGRAPH_HOOKS}} replaced by this folder's path (so they work from any clone)
 
 Only Chirograph's own entries are touched: handlers whose command runs `chirograph-hook`, and a status line that
 runs this folder's script. Everything else in each file is kept as it is. Commands point at this folder, wherever
@@ -21,7 +23,8 @@ the repository is.
 import copy, difflib, glob, json, os, shutil, sys, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-DRIVERS = os.path.normpath(os.path.join(HERE, "drivers"))
+REPO = os.path.dirname(HERE)
+DRIVERS = os.path.normpath(os.path.join(HERE, "..", "drivers"))
 OURS = "chirograph-hook"
 
 
@@ -89,6 +92,31 @@ def canonical(cfg):
     return json.dumps(cfg, sort_keys=True)
 
 
+def install_files(name, spec, mode):
+    """Write the driver's `files`; returns how many differed. A symlink in the way is replaced (it pointed at the
+    unrendered source); a different regular file is backed up first."""
+    n = 0
+    for dest, src in sorted(spec.get("files", {}).items()):
+        target = os.path.expanduser(dest)
+        want = open(os.path.join(REPO, src), encoding="utf-8").read().replace("{{CHIROGRAPH_HOOKS}}", HERE)
+        have = None if os.path.islink(target) or not os.path.isfile(target) else open(target, encoding="utf-8").read()
+        if have == want:
+            print(f"{name}: {dest} is up to date")
+            continue
+        n += 1
+        print(f"{name}: {dest} differs" + (" (a symlink, to be replaced by the rendered file)" if os.path.islink(target) else ""))
+        if mode == "--write":
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            if have is not None:
+                shutil.copy2(target, target + time.strftime(".bak-%Y%m%d%H%M%S"))
+            if os.path.islink(target):
+                os.unlink(target)
+            with open(target, "w", encoding="utf-8") as fh:
+                fh.write(want)
+            print("  written")
+    return n
+
+
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else ""
     if mode not in ("", "--check", "--write"):
@@ -107,6 +135,7 @@ def main():
         want = desired(name, spec, current)
         if canonical(want) == canonical(current):
             print(f"{name}: {spec['file']} is up to date")
+            differs += install_files(name, spec, mode)
             continue
         differs += 1
         old = json.dumps(current, indent=2).splitlines()
@@ -124,6 +153,7 @@ def main():
                 fh.write(json.dumps(want, indent=2) + "\n")
             os.replace(tmp, target)
             print(f"  written")
+        differs += install_files(name, spec, mode)
     if mode == "--check" and differs:
         sys.exit(1)
 

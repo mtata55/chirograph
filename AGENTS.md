@@ -27,9 +27,9 @@ This file changes rarely. The design as it stands is in `docs/architecture.md`. 
 4. **Reversibility × materiality routes everything.** Irreversible and material is the user's decision. Reversible and material is sampled afterwards. Prefer making actions reversible (drafts, staging, checkpoints) to adding review.
 
 ## Working on this codebase
-- The app is still the spike: `spikes/terminal` (Tauri 2 + portable-pty + xterm.js) and `spikes/hooks` (`chirograph-hook --driver <name>` with `drivers/*.json`, status line, `chirograph-open`, `drift.py`, `wb.py`; `wb-hook.sh` is the retired Claude-only hook, kept for rollback). Data lives in `~/.chirograph`.
+- Layout (D-051): `app/` is the app (Tauri 2 + portable-pty + xterm.js); `hooks/` holds `chirograph-hook --driver <name>`, `install` (writes every agent's hook configuration), the status line, `chirograph-open`, `chirograph-run`, `drift.py` and `wb.py`; `drivers/` holds one file per agent; `commands/` holds the slash commands `install` renders. Data lives in `~/.chirograph`.
 - This session may be running inside the app. Never quit or relaunch Chirograph yourself. Build, then ask the user to relaunch.
-- Dev mode is `npm run app:dev` in `spikes/terminal`. UI edits hot-reload; Rust edits need a restart. Agent sessions live in tmux (`tmux -L chirograph`, D-029), so a restart doesn't end them; never kill that tmux server.
+- Dev mode is `npm run app:dev` in `app/`. UI edits hot-reload; Rust edits need a restart. Agent sessions live in tmux (`tmux -L chirograph`, D-029), so a restart doesn't end them; never kill that tmux server.
 - File access in the app is read-only and confined to configured project folders. Keep it that way, and keep the tests in `main.rs` passing (`cargo test`).
 - Commit at sensible checkpoints. Never push or change remotes without being asked.
 

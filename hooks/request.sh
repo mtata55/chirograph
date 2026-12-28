@@ -28,7 +28,7 @@ send_request() {   # send_request <name> <json object>
     p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ') || true
     [ -n "$p" ] && [ "$p" -gt 1 ] || break; pids+=("$p")
   done
-  for v in $(/usr/bin/jq -r '.session_env // empty' "$here"/drivers/*.json); do
+  for v in $(/usr/bin/jq -r '.session_env // empty' "$here"/../drivers/*.json); do
     if [[ "${!v}" =~ ^[A-Za-z0-9_-]{1,80}$ ]]; then sids+=("\"${!v}\""); fi
   done
   ts=$(python3 -c 'import time; print(int(time.time()*1000))') || return 1

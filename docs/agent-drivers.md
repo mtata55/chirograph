@@ -43,7 +43,7 @@ Status files keep today's shape and add `agent`. The UI never mentions an agent 
 
 ### 2. Drivers, one per agent, in three tiers
 
-A driver is a declarative file (`spikes/hooks/drivers/<agent>.json`; JSON, not TOML, because the hook must run on the system Python 3.9, which has no TOML reader) plus, only if it's needed, a translator. The example below is TOML for readability; the real files are JSON.
+A driver is a declarative file (`drivers/<agent>.json`; JSON, not TOML, because the hook must run on the system Python 3.9, which has no TOML reader) plus, only if it's needed, a translator. The example below is TOML for readability; the real files are JSON.
 
 ```toml
 name = "codex"
@@ -140,9 +140,9 @@ Google ended Gemini CLI for personal accounts on 18 June 2026; its replacement i
 Run these from the repository root on macOS.
 
 ```sh
-python3 -B -m unittest discover -s spikes/hooks
-node --test spikes/terminal/src/*.test.js
-(cd spikes/terminal/src-tauri && cargo test)
+python3 -B -m unittest discover -s hooks
+node --test app/src/*.test.js
+(cd app/src-tauri && cargo test)
 ```
 
 The hook tests use temporary state directories. The Rust lifecycle test uses the separate `chirograph-tests` tmux server. The ignored Overview diagnostic reads the real project list.

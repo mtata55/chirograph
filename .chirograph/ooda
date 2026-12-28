@@ -34,5 +34,5 @@ PY
 app=$(pgrep -fl 'target/debug/chirograph|Chirograph.app/Contents/MacOS' | head -1)
 [ -n "$app" ] && app="running ($(awk '{print $2}' <<<"$app" | xargs basename))" || app="NOT running"
 echo "App: $app · tmux: $(tmux -L chirograph list-sessions 2>/dev/null | wc -l | tr -d ' ') agent session(s)"
-d=$(python3 -I spikes/hooks/drift.py . 2>/dev/null | tail -n +2 | sed 's/^ */  /' | sort -u)
+d=$(python3 -I hooks/drift.py . 2>/dev/null | tail -n +2 | sed 's/^ */  /' | sort -u)
 [ -n "$d" ] && printf 'Drift:\n%s\n' "$d" || echo "Drift: clean"

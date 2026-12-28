@@ -13,7 +13,7 @@ Arguments, if any: $ARGUMENTS. A `--since` value goes to the helper; any other t
 
 ## 1. Observe
 
-- Run `~/Code/chirograph/spikes/hooks/chirograph-ooda` (pass `--since` through if given). It prints mechanical facts since this session last ran /ooda: git, ruling and state files, other sessions in this project, and files they edited. Trust its facts. Don't redo its work by hand.
+- Run `{{CHIROGRAPH_HOOKS}}/chirograph-ooda` (pass `--since` through if given). It prints mechanical facts since this session last ran /ooda: git, ruling and state files, other sessions in this project, and files they edited. Trust its facts. Don't redo its work by hand.
 - If the project has a `.chirograph/ooda`, the helper runs it and prints its output under **Project checks**: servers, production data, deploy parity and the like, since the last /ooda. That output is the authoritative external state. A failed or timed-out check means unknown, never fine. If the project has none but clearly has external state (a server, a payment provider, a deadline), say so once and name the two or three checks it should get.
 - Then refresh any other **external** state this conversation depends on that the project checks don't cover: what an earlier turn read, measured, fetched or assumed from outside this repo. Examples are a price, a deadline, a PR or CI result, an API's behaviour, a doc, another repo, or a service being up. Re-check only what is cheap to check and read-only. Never `git fetch`, log in, or call anything that changes state.
 - List what you couldn't check and why. Never present a stale value as current.

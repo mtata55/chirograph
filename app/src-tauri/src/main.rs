@@ -328,7 +328,7 @@ fn tmux_set_meta(name: String, meta: serde_json::Value) -> Result<(), String> {
 /// works wherever it lives.
 fn drivers_dir() -> std::path::PathBuf {
     if let Ok(d) = std::env::var("CHIROGRAPH_DRIVERS") { return d.into() }
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../hooks/drivers")
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../drivers")
 }
 
 fn load_driver(name: &str) -> Result<serde_json::Value, String> {
@@ -878,7 +878,7 @@ fn sessions() -> Vec<serde_json::Value> {
     out
 }
 
-/// Context-window usage recorded by the status line wrapper (spikes/hooks/statusline.sh) from
+/// Context-window usage recorded by the status line wrapper (hooks/statusline.sh) from
 /// Claude Code's documented statusLine payload. Absent until the session's status line has rendered.
 fn attach_context(out: &mut Vec<serde_json::Value>) {
     let dir = wb_home().join("ctx");
@@ -1255,7 +1255,7 @@ mod tests {
             assert!(super::driver_icon(&dir, bad).is_none(), "{bad} should be refused");
         }
         // the shipped icons pass
-        let real = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../hooks/drivers");
+        let real = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../drivers");
         for n in ["claude", "codex", "grok", "antigravity"] { assert!(super::driver_icon(&real, &format!("icons/{n}.svg")).is_some(), "{n}"); }
         std::fs::remove_dir_all(&dir).ok();
     }
