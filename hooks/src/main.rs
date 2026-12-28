@@ -3,6 +3,7 @@
 //!   chirograph hook --driver <name>    an agent's hook: native payload on stdin (port of chirograph-hook)
 //!   chirograph open <file>             show a file in Chirograph's viewer beside the calling session
 //!   chirograph run <command>           type a command into a terminal beside the session, unsent
+//!   chirograph browse <url>            open a web page in Chrome docked beside Chirograph
 //!   chirograph statusline [--then cmd] Claude Code's status line: records context use, prints it
 //!   chirograph install [--check|--write]  write every agent's hook configuration from its driver
 //!
@@ -24,9 +25,10 @@ fn main() {
         Some("statusline") => std::panic::catch_unwind(|| statusline::run(&args[1..])).unwrap_or(0),
         Some("open") => request::open(&args[1..]),
         Some("run") => request::run(&args[1..]),
+        Some("browse") => request::browse(&args[1..]),
         Some("install") => install::run(&args[1..]),
         _ => {
-            eprintln!("usage: chirograph hook --driver <name> | open <file> | run <command> | statusline [--then <command>] | install [--check | --write]");
+            eprintln!("usage: chirograph hook --driver <name> | open <file> | run <command> | browse <url> | statusline [--then <command>] | install [--check | --write]");
             2
         }
     };

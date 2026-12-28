@@ -282,7 +282,9 @@ pub fn run(args: &[String]) {
 When the user asks you to open, show or pull up a file for them to read (a memo, a plan, a doc), run: \
 {me} open <path> . It opens the file in the viewer next to this session. Don't use `open` or `code` for that unless the user asks for VS Code or another app. \
 When the user must run a command themselves (a login, sudo, anything you can't or shouldn't run), run: \
-{me} run '<one-line command>' . It types the command into a terminal beside this session without running it; the user checks it and presses Enter. Also say in your reply what it does."));
+{me} run '<one-line command>' . It types the command into a terminal beside this session without running it; the user checks it and presses Enter. Also say in your reply what it does. \
+When the user asks you to open a webpage or localhost preview for them, run: \
+{me} browse <url> . It opens the page in Chrome docked beside Chirograph."));
     }
     // Agents that can't @import STATE.md get it here (D-021). The repository root is found without git.
     if ctype.as_deref() == Some("session_start") && !driver.get("imports").map_or(true, truthy) {

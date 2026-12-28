@@ -157,6 +157,31 @@ pub fn open(args: &[String]) -> i32 {
     }
 }
 
+/// `chirograph browse <url>`: open a web page in Chrome docked beside Chirograph (port of chirograph-browse).
+/// Only http:// and https://, checked here before anything is sent; the app checks again.
+pub fn browse(args: &[String]) -> i32 {
+    let Some(url) = args.first().filter(|u| !u.is_empty()) else { eprintln!("usage: chirograph browse <http(s)://url>"); return 2 };
+    if url.chars().any(|c| (c as u32) < 0x20 || c == '\u{7f}') { eprintln!("refused: URL contains control characters."); return 2 }
+    let lower = url.to_ascii_lowercase();
+    if !lower.starts_with("http://") && !lower.starts_with("https://") {
+        eprintln!("refused: only http:// and https:// URLs can open in the docked browser."); return 2
+    }
+    let tok = token();
+    let mut body = Map::new();
+    body.insert("url".into(), json!(url));
+    body.insert("reply".into(), json!(tok));
+    if send("browse-request", body).is_err() { eprintln!("failed: the request didn't reach Chirograph. Give the user the URL instead: {url}"); return 4 }
+    let Some(reply) = await_answer(&tok, 6) else {
+        println!("Sent, but Chirograph didn't confirm within 6 s: it may not be running, or needs a relaunch.");
+        println!("Don't tell the user it's open. Give them the URL: {url}");
+        return 0;
+    };
+    match reply["where"].as_str().unwrap_or("refused") {
+        "docked" => { println!("Opened in Chrome docked beside Chirograph: {url}"); 0 }
+        _ => { eprintln!("Not opened: Chirograph refused it ({}). Give the user the URL: {url}", reply["reason"].as_str().unwrap_or("no reason given")); 3 }
+    }
+}
+
 pub fn run(args: &[String]) -> i32 {
     if std::env::var("TERM_PROGRAM").as_deref() != Ok("Chirograph") { eprintln!("not running inside Chirograph: show the user the command instead"); return 3 }
     let cmd = args.join(" ");
