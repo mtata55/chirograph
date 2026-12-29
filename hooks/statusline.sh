@@ -3,8 +3,12 @@
 # 1. Records this session's context-window usage (documented statusLine payload) to
 #    ~/.chirograph/ctx/<session_id>.json for the app's session header.
 # 2. Prints context use first ("Context 39% of 1M used", as Codex and Grok show in their own footers),
-#    then the user's original status line, unchanged.
+#    then the user's own status line, if they had one: `statusline.sh --then '<their command>'` runs it after,
+#    with the same payload on its stdin (hooks/install sets this up). Nothing personal lives in this file.
 # Never fails the status line: recording errors are ignored.
+
+then=""
+[ "$1" = "--then" ] && then="$2"
 
 DIR="${CHIROGRAPH_HOME:-$HOME/.chirograph}/ctx"
 payload=$(cat)
@@ -27,9 +31,8 @@ payload=$(cat)
 # --- context use, in Claude's own footer: the session header shows it only as a warning past 80% ---
 ctx=$(printf '%s' "$payload" | /usr/bin/jq -r '.context_window as $c | if ($c.used_percentage // null) == null then empty
   else "Context \($c.used_percentage | round)% of \(if ($c.context_window_size // 0) >= 1000000 then "\(($c.context_window_size / 1000000 * 10 | round) / 10)M" else "\(($c.context_window_size // 0) / 1000 | round)k" end) used" end' 2>/dev/null)
-[ -n "$ctx" ] && printf "%s · " "$ctx"
 
-# --- original status line (from ~/.claude/settings.json before 16 Dec 2026; GovEVA segment removed 23 Dec 2026) ---
-# status-line.txt is written by getriff 1.1.12 and later; dm-status.txt is the fallback until then.
-RIFF_DIR="$HOME/.riff/keys/app.getriff.org"
-printf "getriff: %s" "$( (cat "$RIFF_DIR/status-line.txt" || cat "$RIFF_DIR/dm-status.txt") 2>/dev/null | sed "s/^riff: //")"
+# --- the user's own status line, unchanged ---
+own=""
+[ -n "$then" ] && own=$(printf '%s' "$payload" | /bin/bash -c "$then" 2>/dev/null)
+if [ -n "$ctx" ] && [ -n "$own" ]; then printf '%s · %s' "$ctx" "$own"; else printf '%s' "$ctx$own"; fi

@@ -219,10 +219,10 @@ mod tests {
 
     #[test]
     fn host_name_is_not_a_title() {
-        assert!(!super::is_title("Meheryars-MacBook-Pro.local", "Meheryars-MacBook-Pro.local", "Meheryars-MacBook-Pro"));
-        assert!(!super::is_title("Meheryars-MacBook-Pro", "Meheryars-MacBook-Pro.local", "Meheryars-MacBook-Pro"));
+        assert!(!super::is_title("Example-MacBook-Pro.local", "Example-MacBook-Pro.local", "Example-MacBook-Pro"));
+        assert!(!super::is_title("Example-MacBook-Pro", "Example-MacBook-Pro.local", "Example-MacBook-Pro"));
         assert!(!super::is_title("  ", "h", "h"));
-        assert!(super::is_title("Audit codebase", "Meheryars-MacBook-Pro.local", "Meheryars-MacBook-Pro"));
+        assert!(super::is_title("Audit codebase", "Example-MacBook-Pro.local", "Example-MacBook-Pro"));
     }
 
     #[test]

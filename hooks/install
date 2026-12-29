@@ -12,14 +12,15 @@ Each driver's `hooks.install` says where its agent reads hooks and in what shape
   events      the events to install, in order (may include events the driver logs without mapping)
   matcher     per-event matcher, for events that take one
   timeout     seconds for every handler; `timeouts` overrides it per event; none means the agent's default
-  statusline  (Claude) a script in this folder to install as the status line
+  statusline  (Claude) a script in this folder to install as the status line; one the user already had runs
+              after it through `--then`
   status_line {"file": ...}: an agent that reports some states only to its status line (Antigravity, D-054) gets
               the compiled helper's `statusline --driver <name>` there; a status line it already had runs after it
   files       {destination: source in the repository}: files written for the agent, such as a slash command, with
               {{CHIROGRAPH_HOOKS}} replaced by this folder's path (so they work from any clone)
 
 Only Chirograph's own entries are touched: handlers whose command runs `chirograph-hook`, and a status line that
-runs this folder's script. Everything else in each file is kept as it is. Commands point at this folder, wherever
+runs this folder's script (the user's own status line is kept, run after ours). Everything else in each file is kept as it is. Commands point at this folder, wherever
 the repository is.
 """
 import copy, difflib, glob, json, os, shutil, sys, time
@@ -74,10 +75,14 @@ def desired(name, spec, current):
         if spec.get("statusline"):
             script = os.path.join(HERE, spec["statusline"])
             line = cfg.get("statusLine")
-            if not line or os.path.basename(str(line.get("command", ""))) == spec["statusline"]:
-                cfg["statusLine"] = {"type": "command", "command": script}
-            elif line.get("command") != script:
-                print(f"  note: {name} already has its own status line ({line.get('command')}); left as it is")
+            have = str((line or {}).get("command", "")).strip()
+            ours = have == script or have.startswith(script + " ") or os.path.basename(have.split(" --then ")[0]) == spec["statusline"]
+            if ours:   # keep the user's own line, if one was kept through --then
+                i = have.find(" --then ")
+                want = script + (have[i:] if i >= 0 else "")
+            else:      # theirs runs after ours, unchanged
+                want = status_line_command(script, have)
+            cfg["statusLine"] = {**(line or {"type": "command"}), "command": want}
     elif fmt == "named":
         block = {"enabled": True}
         for event in spec["events"]:
