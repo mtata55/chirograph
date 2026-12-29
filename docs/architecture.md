@@ -7,7 +7,7 @@ A Mac desktop app (Tauri 2) that hosts real coding-agent sessions, such as Claud
 
 ## The pieces
 - **`app/`:** the app. A Rust side (`src-tauri/src/main.rs`) owns ptys, tmux, file reads and the session list; the page (`src/main.js`, `index.html`) renders tabs, the rail, terminals (xterm.js) and the file viewer.
-- **`hooks/`:** `chirograph-hook`, the one hook every agent calls; `install`, which writes each agent's hook configuration from its driver; plus `chirograph-open`, `chirograph-run`, `chirograph-ooda`, `drift.py` and the status line.
+- **`hooks/`:** the compiled helper `chirograph` (`hooks/src`, D-052/D-058), the one program agents run: `hook --driver <name>` for every agent's hooks, `statusline`, `summarise` (turn summaries and group suggestions, each agent asked tool-free), `ooda`, `open`, `run`, `browse` and `install`. It needs no Python, jq, git or Homebrew. The app ships it and installs it to `~/.chirograph/bin/chirograph` with the drivers and commands at every launch, then runs `install --write` for each agent this Mac has. The Python `chirograph-hook` and `install`, `drift.py`, `wb.py`, `ruling-gate` and the tests are the maintainer's tools.
 - **`drivers/`:** one file per agent, translating its hooks into the event model. Adding an agent is adding a file here.
 - **`docs/agent-drivers.md`:** the driver model in full, including what each supported agent's hooks really send.
 - **The Chirograph home, `~/.chirograph`:** everything about the user. Projects and areas, the event log and status files, open loops, checks for the user's own folders. Never in this repo (D-041).

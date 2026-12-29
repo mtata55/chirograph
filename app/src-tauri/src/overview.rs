@@ -27,8 +27,17 @@ pub(crate) fn state_stale(state_ms: u64, last_commit_ms: u64, newest_change_ms: 
     state_ms > 0 && state_ms + DAY_MS < last_commit_ms.max(newest_change_ms)
 }
 
+/// Whether git can run without side effects: on a Mac without developer tools, /usr/bin/git only raises Apple's
+/// install prompt (D-058), so the Overview's git facts are left out there. Checked once per process.
+pub(crate) fn have_git() -> bool {
+    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OK.get_or_init(|| std::process::Command::new("/usr/bin/xcode-select").arg("-p").stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null()).status().map_or(false, |s| s.success()))
+}
+
 /// Read-only git: `--no-optional-locks` keeps `git status` from refreshing the index.
 pub(crate) fn git_out(dir: &std::path::Path, args: &[&str]) -> Option<String> {
+    if !have_git() { return None }
     let out = std::process::Command::new("git").arg("-C").arg(dir).arg("--no-optional-locks").args(args).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).to_string())
 }

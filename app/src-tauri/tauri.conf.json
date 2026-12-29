@@ -24,7 +24,8 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: chirofile:; media-src 'self' chirofile:; frame-src chirofile:; connect-src 'self' ipc: http://ipc.localhost; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'",
+      "devCsp": null
     }
   },
   "bundle": {
@@ -38,6 +39,14 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.png"
-    ]
+    ],
+    "externalBin": [
+      "binaries/tmux",
+      "binaries/chirograph-helper"
+    ],
+    "resources": {
+      "../../drivers/": "drivers/",
+      "../../commands/": "commands/"
+    }
   }
 }

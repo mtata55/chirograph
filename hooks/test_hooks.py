@@ -70,7 +70,7 @@ class Hooks(unittest.TestCase):
         event["session_id"] = "other"
         with (self.root / "events.jsonl").open("a") as log:
             print(json.dumps(event), file=log)
-        result = subprocess.check_output([sys.executable, HERE / "chirograph-ooda"],
+        result = subprocess.check_output([HERE / "target" / "release" / "chirograph", "ooda"],
                                          cwd=self.root, env=self.env, text=True)
         self.assertIn("Session example", result)
         self.assertIn("AND another", result)

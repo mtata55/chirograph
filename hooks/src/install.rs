@@ -61,10 +61,10 @@ fn desired(name: &str, spec: &Value, current: &Value) -> Result<Value, String> {
             }
             cfg.insert("hooks".into(), Value::Object(hooks));
             if spec["statusline"].is_string() {
+                // Ours first; a status line the user already had runs after it through --then (as hooks/install).
                 let line = cfg.get("statusLine").and_then(|l| l.get("command")).and_then(Value::as_str).map(String::from);
-                let ours = line.as_deref().map_or(true, |c| c.ends_with("/statusline.sh") || c.contains("chirograph statusline"));
-                if ours { cfg.insert("statusLine".into(), json!({"type": "command", "command": format!("{} statusline", exe())})); }
-                else { println!("  note: {name} already has its own status line ({}); left as it is", line.unwrap_or_default()); }
+                let want = status_line_command(&format!("{} statusline", exe()), line.as_deref());
+                cfg.insert("statusLine".into(), json!({"type": "command", "command": want}));
             }
         }
         Some("named") => {
@@ -85,6 +85,13 @@ fn expand(p: &str) -> PathBuf {
     match p.strip_prefix("~/") { Some(rest) => PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(rest), None => PathBuf::from(p) }
 }
 
+/// The agent's own top folder in the home directory, from its configuration path: "~/.codex/hooks.json" -> "~/.codex".
+fn agent_dir(file: &str) -> String {
+    match file.strip_prefix("~/") { Some(rest) => format!("~/{}", rest.split('/').next().unwrap_or("")), None => file.to_string() }
+}
+
+fn agent_present(file: &str) -> bool { !file.starts_with("~/") || expand(&agent_dir(file)).is_dir() }
+
 fn stamp() -> String {
     let out = std::process::Command::new("/bin/date").arg("+%Y%m%d%H%M%S").output();
     out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
@@ -102,7 +109,7 @@ fn sh_quote(s: &str) -> String { format!("'{}'", s.replace('\'', "'\\''")) }
 pub fn status_line_command(base: &str, current: Option<&str>) -> String {
     match current.map(str::trim).filter(|c| !c.is_empty()) {
         None => base.to_string(),
-        Some(c) if c.contains("chirograph statusline") || c.ends_with("/antigravity-statusline.sh") =>
+        Some(c) if c.contains("chirograph statusline") || c.ends_with("/antigravity-statusline.sh") || c.contains("/statusline.sh") =>
             match c.find(" --then ") { Some(i) => format!("{base}{}", &c[i..]), None => base.to_string() },
         Some(c) => format!("{base} --then {}", sh_quote(c)),
     }
@@ -171,6 +178,9 @@ pub fn run(args: &[String]) -> i32 {
         let name = d["name"].as_str().unwrap_or_default();
         let shown = spec["file"].as_str().unwrap_or_default();
         let target = expand(shown);
+        // Only agents this Mac has: their own folder (~/.codex, ~/.grok, ...) exists once they have run. Configuring
+        // the rest would create folders for agents the user doesn't use; a later run picks them up once installed.
+        if !agent_present(shown) { println!("{name}: not installed here (no {}), skipped", agent_dir(shown)); continue }
         let current: Value = fs::read_to_string(&target).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| json!({}));
         let want = match desired(name, spec, &current) { Ok(w) => w, Err(e) => { eprintln!("{e}"); return 2 } };
         if want == current {

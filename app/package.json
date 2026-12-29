@@ -7,8 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "tauri": "tauri",
-    "app:dev": "tauri dev --no-watch",
-    "smoke": "node smoke/run.mjs"
+    "app:dev": "sh scripts/parts.sh && tauri dev --no-watch",
+    "smoke": "node smoke/run.mjs",
+    "app:build": "sh scripts/parts.sh && tauri build"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

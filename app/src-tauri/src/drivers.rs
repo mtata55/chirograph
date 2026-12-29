@@ -2,11 +2,11 @@
 
 // ---------- agent drivers (docs/agent-drivers.md) ----------
 
-/// CHIROGRAPH_DRIVERS if set, else the drivers in the source tree this app was built from (D-051), so a clone
-/// works wherever it lives.
+/// CHIROGRAPH_DRIVERS if set, else the drivers this app ships (D-058): in a built app its Resources, in a dev build
+/// the source tree's (D-051), so a clone works wherever it lives.
 pub(crate) fn drivers_dir() -> std::path::PathBuf {
     if let Ok(d) = std::env::var("CHIROGRAPH_DRIVERS") { return d.into() }
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../drivers")
+    crate::parts::shipped("drivers")
 }
 
 pub(crate) fn load_driver(name: &str) -> Result<serde_json::Value, String> {

@@ -13,6 +13,7 @@ mod overview;
 mod sessions;
 mod browser;
 mod awake;
+mod parts;
 use {pty::*, tmux::*, drivers::*, store::*, files::*, overview::*, sessions::*, browser::*, awake::*};
 
 use base64::Engine;
@@ -30,7 +31,9 @@ use tauri::State;
 #[tauri::command]
 fn open_external(url: String) -> Result<(), String> {
     let lower = url.to_ascii_lowercase();
-    if !["http://", "https://", "mailto:", "file://"].iter().any(|p| lower.starts_with(p)) {
+    // No file:// (D-058): a link in agent output must not open, or run, a local file through Launch Services.
+    // Files inside a project open in the viewer instead.
+    if !["http://", "https://", "mailto:"].iter().any(|p| lower.starts_with(p)) {
         return Err(format!("refusing to open non-web link: {url}"));
     }
     if url.chars().any(|c| c.is_control()) { return Err("bad url".into()) }
@@ -80,6 +83,8 @@ fn main() {
         .manage(BrowserDock::default())
         .manage(KeepAwake::default())
         .setup(|app| {
+            // Install the helper, drivers and commands into the Chirograph home, then each agent's hooks (D-058).
+            parts::install_in_background();
             // Standard macOS menu => Cmd+C / Cmd+V / Cmd+Q work in the webview.
             let menu = tauri::menu::Menu::default(app.handle())?;
             // View › Appearance: System (follow macOS) / Light / Dark, the Mac convention. The page owns the

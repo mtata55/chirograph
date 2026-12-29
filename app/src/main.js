@@ -452,12 +452,14 @@ export function render() {
   const railRow = (i) => `<button class="ritem ${sel && sel.key === i.key ? "on" : ""} ${isUnseen(i) ? "new" : ""} ${isStopped(i) ? "needs" : ""}" data-item="${esc(i.key)}" title="${esc(i.st?.topic ? "Started as: " + startedAs(i.st, i.pane) : (i.st?.last_prompt || i.title))}">
         <span class="dot ${dotKind(i)}" title="${{ "needs": "Stopped on you", "needs hot": "Stopped on you", work: "Agent working", unseen: "Finished, not seen yet", gone: LBL[i.who], none: "" }[dotKind(i)]}"></span>
         <span class="nm"><span class="tl">${agentTag(agentOf(i.st || i.pane))}<span class="t">${esc(i.title)}</span></span><span class="s ${isStopped(i) ? "ask" : ""}" title="${esc(waitTip(i.st))}">${i.waiting ? "Waiting for your first prompt" : isStopped(i) ? esc(askText(i.st)) : esc(actionText(i))}${i.pane ? "" : " · outside app"}${disagree(i.st) ? " · ⚠" : ""}</span></span>
-        <span class="age" style="color:${isStopped(i) ? (secs(i.since) > STOP_HOT ? "var(--st-red)" : "var(--st-amber)") : ({ g: "var(--st-green)", a: "var(--st-amber)", r: "var(--st-red)" })[health(i)] || "var(--mute)"}" title="${isStopped(i) ? "Stopped on you" : "Last touched by you"}">${age(isStopped(i) ? i.since : touchTs(i))}${!isStopped(i) && freshSummary(i.st) && NEXT_LBL[i.st.next] ? `<b class="nxt ${i.st.next}">${NEXT_LBL[i.st.next]}</b>` : ""}</span>
+        <span class="age" style="color:${isStopped(i) ? (secs(i.since) > STOP_HOT ? "var(--st-red)" : "var(--st-amber)") : ({ g: "var(--st-green)", a: "var(--st-amber)", r: "var(--st-red)" })[health(i)] || "var(--mute)"}" title="${isStopped(i) ? "Stopped on you" : "Last touched by you"}">${age(isStopped(i) ? i.since : touchTs(i))}${!isStopped(i) && freshSummary(i.st) && Object.hasOwn(NEXT_LBL, i.st.next) ? `<b class="nxt ${i.st.next}">${NEXT_LBL[i.st.next]}</b>` : ""}</span>
       </button>`;
   // A workstream with two or more live sessions (D-050): a folder. Its state is its most urgent member's,
   // counting members stopped on you (they also stay listed under Needs you).
-  const memberState = (i) => isStopped(i) ? "needs" : (i.who === "agent" || i.who === "starting") ? "working" : freshSummary(i.st) ? i.st.next : null;
   const FOLDER_LBL = { needs: "Needs you", working: "Working", your_pick: "Your pick", your_move: "Your move", done: "Done" };
+  // `next` comes from a status file, which anything on this Mac can write: only a known value reaches the HTML (D-058).
+  const memberState = (i) => isStopped(i) ? "needs" : (i.who === "agent" || i.who === "starting") ? "working"
+    : freshSummary(i.st) && Object.hasOwn(FOLDER_LBL, i.st.next) ? i.st.next : null;
   const folderUnit = (u) => {
     const w = u.ws, lead = u.members[0], stoppedHere = needs.filter((i) => wsOf(wsData, sidOf(i))?.id === w.id);
     const state = folderState([...stoppedHere, ...u.members], memberState);

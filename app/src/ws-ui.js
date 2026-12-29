@@ -35,7 +35,7 @@ export async function spawnBeside(src, agent, how) {
   p.wsWith = sid; p.wsHow = how;
   typeWhenReady(p, briefFor(src, how));
 }
-// Group suggestions from topics (D-050), written by chirograph-summarise to suggestions.json. Shown for
+// Group suggestions from topics (D-050), written by the helper's `summarise` to suggestions.json. Shown for
 // the user to confirm; never filed on their own. "Not these" is remembered in workstreams.json.
 let suggestions = {}, sugAt = 0;
 export const sugOpen = {};

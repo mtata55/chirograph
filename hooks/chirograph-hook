@@ -244,7 +244,8 @@ def main():
     # At each turn end, summarise the session in the background (D-049): detached, so the hook returns at once.
     if ctype == "turn_end" and valid and driver.get("headless") and not os.environ.get("CHIROGRAPH_NO_SUMMARY"):
         try:
-            subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "chirograph-summarise"), sid, "--quiet"],
+            # The summariser lives in the compiled helper now (D-058); this hook only serves sessions started before.
+            subprocess.Popen([os.path.join(HERE, "target", "release", "chirograph"), "summarise", sid, "--quiet"],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              start_new_session=True, close_fds=True)
         except OSError:
