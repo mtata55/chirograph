@@ -8,6 +8,13 @@
   "start": "agy",
   "resume": "agy --conversation {session_id}",
   "headless": "agy -p",
+  "summarise": [
+    "agy",
+    "--mode",
+    "plan",
+    "--sandbox",
+    "-p={prompt}"
+  ],
   "instructions": "AGENTS.md",
   "imports": false,
   "capabilities": [

@@ -9,6 +9,15 @@
   "resume": "claude --resume {session_id}",
   "picker": "claude --resume",
   "headless": "claude -p",
+  "summarise": [
+    "claude",
+    "-p",
+    "--model",
+    "claude-haiku-5-5",
+    "--tools",
+    "",
+    "--strict-mcp-config"
+  ],
   "instructions": "CLAUDE.md",
   "imports": true,
   "capabilities": [

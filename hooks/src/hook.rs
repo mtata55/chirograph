@@ -267,13 +267,13 @@ pub fn deliver(name: &str, input: &str) {
         if valid { update_status(&driver, &event, &home); }
     }
 
-    // At each turn end, summarise the session in the background (D-049), if this install has the summariser and a
-    // Python to run it. A Mac without developer tools has neither, and must never see their install prompt.
-    if ctype.as_deref() == Some("turn_end") && valid && driver.get("headless").map_or(false, truthy)
+    // At each turn end, summarise the session in the background (D-049): this helper's own `summarise`, detached,
+    // so the hook returns at once (D-058: no Python).
+    if ctype.as_deref() == Some("turn_end") && valid && driver.get("summarise").map_or(false, truthy)
         && std::env::var_os("CHIROGRAPH_NO_SUMMARY").is_none() {
-        if let (Some(script), true) = (paths::summariser(), developer_tools()) {
+        if let Ok(me) = std::env::current_exe() {
             use std::os::unix::process::CommandExt;
-            let _ = std::process::Command::new("/usr/bin/python3").arg("-I").arg(script).arg(sid.as_str().unwrap()).arg("--quiet")
+            let _ = std::process::Command::new(me).arg("summarise").arg(sid.as_str().unwrap()).arg("--quiet")
                 .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
                 .process_group(0).spawn();
         }
@@ -324,13 +324,12 @@ fn repo_root(dir: &Path) -> Option<std::path::PathBuf> {
 }
 
 /// Whether macOS's developer tools are installed, so /usr/bin/python3 runs instead of prompting to install them.
-fn developer_tools() -> bool {
-    std::process::Command::new("/usr/bin/xcode-select").arg("-p").stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null()).status().map_or(false, |s| s.success())
-}
+pub fn now_utc() -> String { fmt_utc(epoch()) }
 
-pub fn now_utc() -> String {
-    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+pub fn epoch() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64) }
+
+/// Seconds since 1970 as "2026-12-29T12:00:00Z".
+pub fn fmt_utc(t: i64) -> String {
     let (days, rem) = (t.div_euclid(86400), t.rem_euclid(86400));
     let (h, m, s) = (rem / 3600, rem % 3600 / 60, rem % 60);
     let z = days + 719468; let era = z.div_euclid(146097); let doe = z - era * 146097;

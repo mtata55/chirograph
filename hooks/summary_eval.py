@@ -3,26 +3,26 @@
 status, and show the new summary beside the labelled one. `next` is checked mechanically against its label; topic
 and summary are for a person to judge. Labels live in the user's home (<home>/summary-eval.json): they describe
 their sessions. A session that has moved on since it was labelled is summarised as it is now, and marked so."""
-import concurrent.futures, importlib.machinery, importlib.util, json, os, sys
+import concurrent.futures, json, os, subprocess
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-loader = importlib.machinery.SourceFileLoader("summarise", os.path.join(HERE, "chirograph-summarise"))
-spec = importlib.util.spec_from_loader(loader.name, loader)
-S = importlib.util.module_from_spec(spec); loader.exec_module(S)
+HELPER = os.path.join(HERE, "target", "release", "chirograph")
+HOME = os.environ.get("CHIROGRAPH_HOME") or os.path.expanduser("~/.chirograph")
 
 
 def one(row):
-    st = json.load(open(os.path.join(S.HOME, "status", row["session_id"] + ".json")))
-    user, agent = S.tail(st["transcript_path"])
-    try:
-        topic, summary, nxt = S.ask(st.get("agent") or "claude", S.build_prompt(st, user, agent))
-    except Exception as e:
-        return row, None, str(e)[:120]
-    return row, {"topic": topic, "summary": summary, "next": nxt, "moved_on": st.get("since") != st.get("summary_for")}, None
+    """The helper's summary of this session as it is now (--dry: nothing logged or written)."""
+    st = json.load(open(os.path.join(HOME, "status", row["session_id"] + ".json")))
+    r = subprocess.run([HELPER, "summarise", row["session_id"], "--dry"], capture_output=True, text=True, timeout=200)
+    try: rec = json.loads(r.stdout)
+    except ValueError: return row, None, (r.stdout or r.stderr or "no output")[:120]
+    if not rec.get("ok"): return row, None, rec.get("error", "failed")
+    return row, {"topic": rec["topic"], "summary": rec["summary"], "next": rec["next"],
+                 "moved_on": st.get("since") != st.get("summary_for")}, None
 
 
 def main():
-    rows = json.load(open(os.path.join(S.HOME, "summary-eval.json")))["rows"]
+    rows = json.load(open(os.path.join(HOME, "summary-eval.json")))["rows"]
     checked = agree = 0
     with concurrent.futures.ThreadPoolExecutor(5) as pool:
         for row, new, err in pool.map(one, rows):

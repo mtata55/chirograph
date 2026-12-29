@@ -30,8 +30,3 @@ pub fn drivers() -> Option<PathBuf> {
         _ => find_up("drivers", "claude.json"),
     }
 }
-
-/// The Python summariser (D-049), if this install has it: it stays Python for now (D-052).
-pub fn summariser() -> Option<PathBuf> {
-    find_up("hooks", "chirograph-summarise").map(|h| h.join("chirograph-summarise"))
-}

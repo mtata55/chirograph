@@ -8,6 +8,15 @@
   "start": "grok",
   "resume": "grok --resume {session_id}",
   "headless": "grok -p",
+  "summarise": [
+    "grok",
+    "-p",
+    "--disallowed-tools",
+    "run_terminal_command,read_file,grep,list_dir,web_search,web_fetch,write,search_replace,Execute,XSearch,GetDynamicTools",
+    "--disable-web-search",
+    "--permission-mode",
+    "dontAsk"
+  ],
   "instructions": "AGENTS.md",
   "imports": false,
   "capabilities": [

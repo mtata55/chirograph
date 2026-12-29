@@ -9,6 +9,14 @@
   "resume": "codex resume {session_id}",
   "picker": "codex resume",
   "headless": "codex exec",
+  "summarise": [
+    "codex",
+    "exec",
+    "--skip-git-repo-check",
+    "--sandbox",
+    "read-only",
+    "--ephemeral"
+  ],
   "instructions": "AGENTS.md",
   "imports": false,
   "capabilities": [
