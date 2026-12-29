@@ -1,5 +1,5 @@
 import { sessionKey, nextTransition, STOP_HOT, START_MS, secs, ago, age, setHTML, refreshAges } from "./refresh.js";
-import { agentOf, locate, reconcile, restoreAction, sessionWho, snapshot } from "./sessions.js";
+import { agentOf, locate, reconcile, restoreAction, sessionWho, snapshot, wantsAwake } from "./sessions.js";
 import { empty as wsEmpty, wsOf, addSessions, removeSession, setOpen as wsSetOpen, units as wsUnits, folderState, startedAt as wsStarted } from "./workstreams.js";
 // Chirograph spike shell, laid out per the design board (Tabs.dc.html):
 // top tabs = "Your move" + one tab per project; inside a project, a rail of its sessions,
@@ -823,7 +823,20 @@ async function poll() {
       lastPollKey = key;
     }
     await persistOpen();
+    keepAwake();
   } catch (e) { console.warn(e); }
+}
+
+// D-056: hold the Mac awake while an agent works. Renewed every poll while wanted (the backend's lock is a lease),
+// released once when no longer wanted.
+let awake = false;
+function keepAwake() {
+  const live = [...panes.values()];
+  const want = wantsAwake(statuses.map((st) => {
+    const pane = live.find((p) => p.sid && p.sid === st.session_id), c = caps(agentOf(st));
+    return { who: sessionWho(st, pane, c.includes("pid"), c.includes("session_end")), lastEvent: st.last_event_at, lastOut: pane?.lastOut };
+  }));
+  if (want || awake) invoke("keep_awake", { on: want }).then((held) => { awake = !!held; }).catch(() => {});
 }
 
 function refreshClock() {

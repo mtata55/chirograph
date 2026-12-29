@@ -12,7 +12,8 @@ mod files;
 mod overview;
 mod sessions;
 mod browser;
-use {pty::*, tmux::*, drivers::*, store::*, files::*, overview::*, sessions::*, browser::*};
+mod awake;
+use {pty::*, tmux::*, drivers::*, store::*, files::*, overview::*, sessions::*, browser::*, awake::*};
 
 use base64::Engine;
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
@@ -77,6 +78,7 @@ fn main() {
     tauri::Builder::default()
         .manage(Ptys::default())
         .manage(BrowserDock::default())
+        .manage(KeepAwake::default())
         .setup(|app| {
             // Standard macOS menu => Cmd+C / Cmd+V / Cmd+Q work in the webview.
             let menu = tauri::menu::Menu::default(app.handle())?;
@@ -118,7 +120,7 @@ fn main() {
             if let Some(choice) = event.id().as_ref().strip_prefix("appearance:") { let _ = app.emit("appearance", choice.to_string()); }
             if let Some(n) = event.id().as_ref().strip_prefix("find:").and_then(|n| n.parse::<isize>().ok()) { text_finder(app, n); }
         })
-        .invoke_handler(tauri::generate_handler![default_cwd, projects, add_project, set_appearance, fs_stat, fs_walk, set_project_meta, tmux_titles, sessions, search_prompts, drivers, tmux_sessions, tmux_set_meta, fs_list, fs_read, fs_mtime, touched_files, overview, open_in_editor, read_json, take_requests, answer_request, list_dir, set_archived, end_external, open_external, load_open, save_open, load_workstreams, save_workstreams, pty_spawn, pty_list, pty_attach, pty_forget, pty_write, pty_resize, pty_kill, browser_open, browser_close, browser_toggle, browser_status])
+        .invoke_handler(tauri::generate_handler![default_cwd, projects, add_project, set_appearance, fs_stat, fs_walk, set_project_meta, tmux_titles, sessions, search_prompts, drivers, tmux_sessions, tmux_set_meta, fs_list, fs_read, fs_mtime, touched_files, overview, open_in_editor, read_json, take_requests, answer_request, list_dir, set_archived, end_external, open_external, load_open, save_open, load_workstreams, save_workstreams, pty_spawn, pty_list, pty_attach, pty_forget, pty_write, pty_resize, pty_kill, browser_open, browser_close, browser_toggle, browser_status, keep_awake])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

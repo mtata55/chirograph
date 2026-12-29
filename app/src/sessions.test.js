@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sessionMatch, locate, reconcile, restoreAction, snapshot, sessionWho, stepSession } from "./sessions.js";
+import { sessionMatch, locate, reconcile, restoreAction, snapshot, sessionWho, stepSession, wantsAwake, AWAKE_MS } from "./sessions.js";
 
 const project = { name: "p", path: "/a", also: ["/other/repo"] };
 const caps = name => name === "claude" ? ["pid"] : ["prompt"];
@@ -87,3 +87,14 @@ test("a newer session in the pane's own process supersedes one that never ended"
   }
 });
 
+
+test("keep awake only while an agent is working and recently active", () => {
+  const now = Date.parse("2026-12-29T12:00:00Z"), iso = (ms) => new Date(now - ms).toISOString();
+  assert.equal(wantsAwake([], now), false);
+  assert.equal(wantsAwake([{ who: "me", lastEvent: iso(1000) }], now), false, "your move: let it sleep");
+  assert.equal(wantsAwake([{ who: "agent", lastEvent: iso(60e3) }], now), true);
+  assert.equal(wantsAwake([{ who: "agent", lastEvent: iso(AWAKE_MS + 1) }], now), false, "silent too long: hung, not working");
+  // quiet hooks but a busy terminal (waiting on background agents): the output counts as activity
+  assert.equal(wantsAwake([{ who: "agent", lastEvent: iso(AWAKE_MS * 3), lastOut: now - 5000 }], now), true);
+  assert.equal(wantsAwake([{ who: "dead", lastEvent: iso(1000) }, { who: "ended", lastEvent: iso(1000) }], now), false);
+});

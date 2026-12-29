@@ -18,6 +18,14 @@ export function sessionWho(st, pane, hasPid, reportsEnd = true) {
   return st.who === "ended" ? "ended" : alive === false ? (reportsEnd ? "dead" : "ended") : st.who;
 }
 
+// Keep the Mac awake (D-056) while any session's move is the agent's and it has shown activity (a hook event or
+// terminal output) within AWAKE_MS: a hung session that only looks busy must not hold the Mac awake all night.
+export const AWAKE_MS = 20 * 60e3;
+export function wantsAwake(sessions, now = Date.now()) {
+  return sessions.some(({ who, lastEvent, lastOut }) => who === "agent"
+    && now - Math.max(Date.parse(lastEvent || "") || 0, lastOut || 0) < AWAKE_MS);
+}
+
 // Return changes only. A live PID supersedes an ended binding after /clear, and for agents that report a PID a
 // newer session in the pane's own process supersedes the bound one even if it never ended: one process holds one
 // conversation at a time, and some agents (Antigravity) report no session end when a new conversation starts.
