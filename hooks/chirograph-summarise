@@ -30,11 +30,15 @@ Reply with JSON only, no prose, no code fence:
 {{"topic": "...", "summary": "...", "next": "..."}}
 
 topic: what this session is about now, 2 to 6 words, sentence case. No project name, no agent name.
-  The previous topic was: "{prev}". Keep it unless the work has clearly moved on.
+  The session began with: "{first}". The previous topic was: "{prev}". Keep the previous topic unless the
+  user's last message starts different work. A reply that mentions another project, session or tool is not a
+  change of topic.
 summary: what the agent concluded, produced, or is asking the user, in at most 60 characters. Be concrete:
-  name the decision, result or file. Do not start with "The agent" or "Agent".
-next: "your_pick" if the agent offered options and wants a choice; "your_move" if the user should answer,
-  decide or act; "done" if nothing is needed from the user.
+  name the decision, result, file, number or question itself. Never describe the act ("Advised on...",
+  "Discussed...", "Explained...", "Provided..."). Do not start with "The agent" or "Agent".
+next: "your_pick" only if the reply lists two or more alternatives and asks the user to choose one;
+  "your_move" if the user should answer, approve, decide or act (one request to approve or do something is
+  your_move, not your_pick); "done" if nothing is needed from the user.
 
 <user_last_message>
 {user}
@@ -107,6 +111,11 @@ def ask(agent_name, prompt):
     return topic[:48], summary[:90], nxt
 
 
+def build_prompt(st, user, agent):
+    first = (st.get("title") or "")[:200]
+    return PROMPT.format(first=first, prev=st.get("topic") or st.get("cc_name") or first, user=user, agent=agent)
+
+
 def summarise(sid, force=False):
     spath = os.path.join(HOME, "status", sid + ".json")
     st = json.load(open(spath))
@@ -128,7 +137,7 @@ def summarise(sid, force=False):
     try:
         if not agent:
             raise RuntimeError("no agent reply found in the transcript tail")
-        prompt = PROMPT.format(prev=st.get("topic") or st.get("cc_name") or st.get("title") or "", user=user, agent=agent)
+        prompt = build_prompt(st, user, agent)
         topic, summary, nxt = ask(agent_name, prompt)
         rec.update(ok=True, topic=topic, summary=summary, next=nxt)
     except Exception as e:
