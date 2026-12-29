@@ -8,11 +8,13 @@
 //!                                      for Antigravity also reports a permission prompt and Esc (D-054)
 //!   chirograph install [--check|--write]  write every agent's hook configuration from its driver
 //!   chirograph summarise <id> | --all | --list   turn summaries and group suggestions (D-049, D-058)
+//!   chirograph ooda [--since 2h] | --trust <check>  the facts behind /ooda (D-058)
 //!
 //! Every subcommand that an agent calls must never fail the agent: it exits 0 whatever happens.
 
 mod hook;
 mod install;
+mod ooda;
 mod paths;
 mod py;
 mod request;
@@ -30,9 +32,10 @@ fn main() {
         Some("run") => request::run(&args[1..]),
         Some("browse") => request::browse(&args[1..]),
         Some("install") => install::run(&args[1..]),
+        Some("ooda") => ooda::run(&args[1..]),
         Some("summarise") => std::panic::catch_unwind(|| summarise::run(&args[1..])).unwrap_or(0),
         _ => {
-            eprintln!("usage: chirograph hook --driver <name> | open <file> | run <command> | browse <url> | statusline [--driver antigravity] [--then <command>] | install [--check | --write] | summarise <session_id> | --all | --list");
+            eprintln!("usage: chirograph hook --driver <name> | open <file> | run <command> | browse <url> | statusline [--driver antigravity] [--then <command>] | install [--check | --write] | summarise <session_id> | --all | --list | ooda [--since 2h|3d|ISO] [--no-mark] | ooda --trust <check>");
             2
         }
     };

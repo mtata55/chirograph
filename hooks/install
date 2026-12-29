@@ -154,7 +154,7 @@ def install_files(name, spec, mode):
     n = 0
     for dest, src in sorted(spec.get("files", {}).items()):
         target = os.path.expanduser(dest)
-        want = open(os.path.join(REPO, src), encoding="utf-8").read().replace("{{CHIROGRAPH_HOOKS}}", HERE)
+        want = open(os.path.join(REPO, src), encoding="utf-8").read().replace("{{CHIROGRAPH_HOOKS}}", HERE).replace("{{CHIROGRAPH}}", HELPER)
         have = None if os.path.islink(target) or not os.path.isfile(target) else open(target, encoding="utf-8").read()
         if have == want:
             print(f"{name}: {dest} is up to date")

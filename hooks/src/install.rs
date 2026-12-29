@@ -140,7 +140,7 @@ fn install_files(name: &str, spec: &Value, write: bool) -> usize {
     for (dest, src) in files {
         let Some(src) = src.as_str() else { continue };
         let Ok(text) = fs::read_to_string(repo.join(src)) else { continue };
-        let want = text.replace("{{CHIROGRAPH_HOOKS}}", &hooks.to_string_lossy());
+        let want = text.replace("{{CHIROGRAPH_HOOKS}}", &hooks.to_string_lossy()).replace("{{CHIROGRAPH}}", &exe());
         let target = expand(dest);
         let link = fs::symlink_metadata(&target).map_or(false, |m| m.file_type().is_symlink());
         let have = if link { None } else { fs::read_to_string(&target).ok() };
