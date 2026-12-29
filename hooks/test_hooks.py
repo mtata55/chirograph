@@ -42,6 +42,18 @@ class Hooks(unittest.TestCase):
         self.assertEqual(status["reason"], events[-1]["state"]["reason"])
         self.assertEqual(status["title"], "first")
 
+    def test_summary_outlives_the_next_event(self):
+        self.send("UserPromptSubmit", prompt="first")
+        self.send("Stop")
+        path = self.root / "status/example.json"
+        st = json.loads(path.read_text())
+        summary = dict(topic="Hook fix", summary="Fixed it", next="done", summary_for=st["since"],
+                       summary_at="2026-12-29T00:00:00Z", summary_by="codex")
+        path.write_text(json.dumps({**st, **summary}))  # as the summariser writes it, under the same lock
+        self.send("UserPromptSubmit", prompt="next")
+        st = json.loads(path.read_text())
+        self.assertEqual({k: st.get(k) for k in summary}, summary)
+
     def test_redaction(self):
         marker = "sk-" + "Y" * 20
         self.send("UserPromptSubmit", prompt=marker)

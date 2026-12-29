@@ -361,6 +361,9 @@ def substantive(prompt):
             and not INJECTED.match(prompt))
 
 
+SUMMARY_FIELDS = ("topic", "summary", "next", "summary_for", "summary_at", "summary_by")
+
+
 def turn_summary(t, asked=None):
     """One line for the rail: what the turn produced, most consequential first (D-048). Commits, edits and files
     shown are outcomes. A turn without them answered a question, and the hooks never see the answer, so the
@@ -429,6 +432,9 @@ def update_status(driver, event):
         if ctype == "turn_end": last = turn_summary(turn, asked) or "Replied"
         if ctype == "interrupt": last = "Interrupted"
     status["doing"], status["last_action"], status["turn"], status["asked"] = doing, last, turn, asked
+    # The turn summariser's fields (D-049) outlive the event: the app checks a summary against `since` itself, and the
+    # next summary keeps the previous topic unless the work has moved on.
+    status.update({k: prev[k] for k in SUMMARY_FIELDS if k in prev})
     # One temporary file per process: agents such as Grok fire two hooks at the same instant, and a shared
     # name let their writes interleave into a corrupt file before the rename.
     tmp = "%s.%d.tmp" % (path, os.getpid())

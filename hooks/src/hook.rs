@@ -514,6 +514,11 @@ fn update_status(driver: &Value, event: &Value, home: &Path) {
     status.insert("last_action".into(), last);
     status.insert("turn".into(), turn);
     status.insert("asked".into(), asked);
+    // The turn summariser's fields (D-049) outlive the event: the app checks a summary against `since` itself, and the
+    // next summary keeps the previous topic unless the work has moved on.
+    for k in ["topic", "summary", "next", "summary_for", "summary_at", "summary_by"] {
+        if let Some(v) = prev.get(k) { status.insert(k.into(), v.clone()); }
+    }
     // One temporary file per process: two hooks can fire at the same instant.
     let tmp = home.join("status").join(format!("{sid}.json.{}.tmp", std::process::id()));
     if let Ok(mut fh) = File::create(&tmp) {
