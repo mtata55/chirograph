@@ -60,7 +60,9 @@ export async function newSession(projectName, { resume = null, cwd = null, label
   const ch = new Channel();
   ch.onmessage = (ev) => {
     if (ev.t === "Data") { term.write(b64ToBytes(ev.b64)); p.lastOut = Date.now(); }
-    else if (isTerm) { p.exited = true; closePane(key); }   // `exit` in a side terminal closes its tab
+    // `exit` in a side terminal closes its tab. So does an agent session that ends: it moves to Recently ended, the one
+    // place to resume it. A pane that never got a session stays, so a failed start shows its error.
+    else if (isTerm || p.sid) { p.exited = true; closePane(key); }
     else { term.write(`\r\n\x1b[2m[session process exited ${ev.code ?? "?"}]\x1b[0m\r\n`); p.exited = true; render(); }
   };
   if (attach) {
@@ -71,7 +73,7 @@ export async function newSession(projectName, { resume = null, cwd = null, label
     if (a.rows && a.cols) term.resize(a.cols, a.rows);
     await new Promise((res) => term.write(b64ToBytes(a.b64), res));
     if (a.rows && a.cols) fit.fit();
-    if (a.exited && isTerm) { p.exited = true; closePane(key); return; }
+    if (a.exited && (isTerm || p.sid)) { p.exited = true; closePane(key); return; }
     if (a.exited) { term.write(`\r\n\x1b[2m[session process exited ${a.code ?? "?"}]\x1b[0m\r\n`); p.exited = true; }
     else {   // same size twice sends no SIGWINCH, so step one column and back to force a full redraw
       await invoke("pty_resize", { id: p.id, cols: Math.max(2, term.cols - 1), rows: term.rows });
