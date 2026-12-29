@@ -2,7 +2,7 @@
 
 # Chirograph
 
-A Mac app that hosts your coding-agent sessions (Claude Code, Codex, Grok Build, Antigravity) in tabs, one tab per project, and tells you which of them needs you.
+A Mac app that hosts your coding-agent sessions (Claude Code, Codex, Grok Build, Antigravity `agy`) in tabs, one tab per project, and tells you which of them needs you.
 
 ![Chirograph with four demo projects. The api-server tab is paused because Claude is waiting for permission to run a command; landing-page is working; the others are quiet.](docs/screenshot.png)
 
@@ -35,7 +35,7 @@ npm install
 npm run app:dev
 ```
 
-`hooks/install` sets up every agent that has a driver in `drivers/`: Claude Code, Codex, Grok Build and Antigravity CLI. It only adds or replaces Chirograph's own entries and leaves the rest of each file alone. If you already have a status line, it keeps it and runs it after Chirograph's. Run it again after moving the repository. Add projects from the Chirograph menu (the nib, top left) or the "+" in the tab strip.
+`hooks/install` sets up every agent that has a driver in `drivers/`: Claude Code, Codex, Grok Build and Antigravity CLI (`agy`). It only adds or replaces Chirograph's own entries and leaves the rest of each file alone. If you already have a status line, it keeps it and runs it after Chirograph's. Run it again after moving the repository. Add projects from the Chirograph menu (the nib, top left) or the "+" in the tab strip.
 
 ## Licence
 MIT. Agent icons are from [LobeHub Icons](https://github.com/lobehub/lobe-icons) (MIT); see `drivers/icons/NOTICE.md`.
