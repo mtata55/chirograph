@@ -45,7 +45,10 @@
         "PreToolUse": ".*",
         "PostToolUse": ".*"
       },
-      "timeout": 5
+      "timeout": 5,
+      "status_line": {
+        "file": "~/.gemini/antigravity-cli/settings.json"
+      }
     },
     "event_field": "hookEventName",
     "context_json": {
@@ -83,6 +86,7 @@
         "by": "chirographState",
         "values": {
           "waiting": "permission",
+          "approved": "tool:pre",
           "idle": "interrupt"
         },
         "default": null

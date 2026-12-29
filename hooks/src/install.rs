@@ -95,6 +95,41 @@ fn backup(target: &Path) {
     if fs::copy(target, &b).is_ok() { println!("  backed up to {}", b.display()); }
 }
 
+fn sh_quote(s: &str) -> String { format!("'{}'", s.replace('\'', "'\\''")) }
+
+/// The status line for a driver whose agent reports some states only there (`status_line`, D-054), in that agent's own
+/// settings file. Chirograph's line runs first; a line the user already had is kept, run after it through `--then`.
+pub fn status_line_command(base: &str, current: Option<&str>) -> String {
+    match current.map(str::trim).filter(|c| !c.is_empty()) {
+        None => base.to_string(),
+        Some(c) if c.contains("chirograph statusline") || c.ends_with("/antigravity-statusline.sh") =>
+            match c.find(" --then ") { Some(i) => format!("{base}{}", &c[i..]), None => base.to_string() },
+        Some(c) => format!("{base} --then {}", sh_quote(c)),
+    }
+}
+
+fn install_status_line(name: &str, spec: &Value, write: bool) -> usize {
+    let Some(shown) = spec["status_line"]["file"].as_str() else { return 0 };
+    let target = expand(shown);
+    let current: Value = fs::read_to_string(&target).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| json!({}));
+    let have = current.get("statusLine").and_then(|l| l.get("command")).and_then(Value::as_str);
+    let want = status_line_command(&format!("{} statusline --driver {name}", exe()), have);
+    if have == Some(want.as_str()) { println!("{name}: {shown} is up to date"); return 0 }
+    println!("{name}: {shown} differs");
+    if let Some(h) = have { println!("- {h}") }
+    println!("+ {want}");
+    if write {
+        let mut cfg = current.as_object().cloned().unwrap_or_default();
+        cfg.insert("statusLine".into(), json!({"type": "command", "command": want}));
+        if let Some(d) = target.parent() { let _ = fs::create_dir_all(d); }
+        if target.exists() { backup(&target) }
+        let tmp = PathBuf::from(format!("{}.chirograph-tmp", target.display()));
+        let text = serde_json::to_string_pretty(&Value::Object(cfg)).unwrap_or_default() + "\n";
+        if fs::write(&tmp, text).is_ok() && fs::rename(&tmp, &target).is_ok() { println!("  written") }
+    }
+    1
+}
+
 /// The driver's `files` (e.g. a slash command), rendered with {{CHIROGRAPH_HOOKS}} as the hooks folder that holds
 /// the scripts they name. Returns how many differed.
 fn install_files(name: &str, spec: &Value, write: bool) -> usize {
@@ -153,6 +188,7 @@ pub fn run(args: &[String]) -> i32 {
             }
         }
         differs += install_files(name, spec, mode == "--write");
+        differs += install_status_line(name, spec, mode == "--write");
     }
     if mode == "--check" && differs > 0 { 1 } else { 0 }
 }

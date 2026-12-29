@@ -4,7 +4,8 @@
 //!   chirograph open <file>             show a file in Chirograph's viewer beside the calling session
 //!   chirograph run <command>           type a command into a terminal beside the session, unsent
 //!   chirograph browse <url>            open a web page in Chrome docked beside Chirograph
-//!   chirograph statusline [--then cmd] Claude Code's status line: records context use, prints it
+//!   chirograph statusline [--driver antigravity] [--then cmd]  an agent's status line: records context use, prints it;
+//!                                      for Antigravity also reports a permission prompt and Esc (D-054)
 //!   chirograph install [--check|--write]  write every agent's hook configuration from its driver
 //!
 //! Every subcommand that an agent calls must never fail the agent: it exits 0 whatever happens.
@@ -28,7 +29,7 @@ fn main() {
         Some("browse") => request::browse(&args[1..]),
         Some("install") => install::run(&args[1..]),
         _ => {
-            eprintln!("usage: chirograph hook --driver <name> | open <file> | run <command> | browse <url> | statusline [--then <command>] | install [--check | --write]");
+            eprintln!("usage: chirograph hook --driver <name> | open <file> | run <command> | browse <url> | statusline [--driver antigravity] [--then <command>] | install [--check | --write]");
             2
         }
     };

@@ -172,11 +172,18 @@ fn shape(v: &Value) -> Value {
 }
 
 pub fn run(args: &[String]) {
+    let name = args.iter().position(|a| a == "--driver").and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| "claude".into());
+    let mut input = String::new();
+    let _ = std::io::stdin().read_to_string(&mut input);
+    deliver(&name, &input);
+}
+
+/// One native payload from agent `name`, as its hook would get it on stdin. Also used by the status line (D-054).
+pub fn deliver(name: &str, input: &str) {
     unsafe { libc::umask(0o077) };
     // Chirograph's own headless runs (the turn summariser, D-049) are not sessions: record nothing.
     if std::env::var_os("CHIROGRAPH_SUMMARY").map_or(false, |v| !v.is_empty()) { return }
-    let name = args.iter().position(|a| a == "--driver").and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| "claude".into());
-    if !NAME.is_match(&name) { return }
+    if !NAME.is_match(name) { return }
     let Some(ddir) = paths::drivers() else { return };
     let Ok(text) = fs::read_to_string(ddir.join(format!("{name}.json"))) else { return };
     let Ok(driver) = serde_json::from_str::<Value>(&text) else { return };
@@ -193,9 +200,7 @@ pub fn run(args: &[String]) {
     }
     let home = paths::home();
     let _ = fs::create_dir_all(home.join("status"));
-    let mut input = String::new();
-    let _ = std::io::stdin().read_to_string(&mut input);
-    let Ok(payload) = serde_json::from_str::<Value>(if input.is_empty() { "{}" } else { &input }) else { return };
+    let Ok(payload) = serde_json::from_str::<Value>(if input.is_empty() { "{}" } else { input }) else { return };
     if !payload.is_object() { return }
     let now = now_utc();
 

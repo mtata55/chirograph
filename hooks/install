@@ -13,6 +13,8 @@ Each driver's `hooks.install` says where its agent reads hooks and in what shape
   matcher     per-event matcher, for events that take one
   timeout     seconds for every handler; `timeouts` overrides it per event; none means the agent's default
   statusline  (Claude) a script in this folder to install as the status line
+  status_line {"file": ...}: an agent that reports some states only to its status line (Antigravity, D-054) gets
+              the compiled helper's `statusline --driver <name>` there; a status line it already had runs after it
   files       {destination: source in the repository}: files written for the agent, such as a slash command, with
               {{CHIROGRAPH_HOOKS}} replaced by this folder's path (so they work from any clone)
 
@@ -92,6 +94,55 @@ def canonical(cfg):
     return json.dumps(cfg, sort_keys=True)
 
 
+HELPER = os.path.join(HERE, "target", "release", "chirograph")
+
+
+def status_line_command(base, current):
+    """Chirograph's status line first; one the user already had is kept, run after it through --then."""
+    current = (current or "").strip()
+    if not current:
+        return base
+    if "chirograph statusline" in current or current.endswith("/antigravity-statusline.sh"):
+        i = current.find(" --then ")
+        return base + (current[i:] if i >= 0 else "")
+    return base + " --then '" + current.replace("'", "'\\''") + "'"
+
+
+def install_status_line(name, spec, mode):
+    """The driver's `status_line`, in that agent's own settings file; returns 1 if it differed."""
+    if "status_line" not in spec:
+        return 0
+    shown = spec["status_line"]["file"]
+    if not os.access(HELPER, os.X_OK):
+        print(f"{name}: {shown} needs the helper: run `cargo build --release` in {HERE}")
+        return 1
+    target = os.path.expanduser(shown)
+    try:
+        cfg = json.load(open(target))
+    except FileNotFoundError:
+        cfg = {}
+    have = (cfg.get("statusLine") or {}).get("command")
+    want = status_line_command(f"{HELPER} statusline --driver {name}", have)
+    if have == want:
+        print(f"{name}: {shown} is up to date")
+        return 0
+    print(f"{name}: {shown} differs")
+    if have:
+        print(f"- {have}")
+    print(f"+ {want}")
+    if mode == "--write":
+        cfg["statusLine"] = {"type": "command", "command": want}
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        if os.path.exists(target):
+            shutil.copy2(target, target + time.strftime(".bak-%Y%m%d%H%M%S"))
+        tmp = target + ".chirograph-tmp"
+        with open(tmp, "w") as fh:
+            fh.write(json.dumps(cfg, indent=2) + "\n")
+        os.replace(tmp, target)
+        print("  written")
+    return 1
+
+
 def install_files(name, spec, mode):
     """Write the driver's `files`; returns how many differed. A symlink in the way is replaced (it pointed at the
     unrendered source); a different regular file is backed up first."""
@@ -135,7 +186,7 @@ def main():
         want = desired(name, spec, current)
         if canonical(want) == canonical(current):
             print(f"{name}: {spec['file']} is up to date")
-            differs += install_files(name, spec, mode)
+            differs += install_files(name, spec, mode) + install_status_line(name, spec, mode)
             continue
         differs += 1
         old = json.dumps(current, indent=2).splitlines()
@@ -153,7 +204,7 @@ def main():
                 fh.write(json.dumps(want, indent=2) + "\n")
             os.replace(tmp, target)
             print(f"  written")
-        differs += install_files(name, spec, mode)
+        differs += install_files(name, spec, mode) + install_status_line(name, spec, mode)
     if mode == "--check" and differs:
         sys.exit(1)
 
