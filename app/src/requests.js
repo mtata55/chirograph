@@ -1,4 +1,4 @@
-// Requests from chirograph-open and chirograph-run (D-026, D-034): find the asking session, act, answer.
+// Requests from `chirograph open` and `chirograph run` (D-026, D-034): find the asking session, act, answer.
 import { invoke } from "@tauri-apps/api/core";
 import { isAgent, openInBrowser, panes, projectOf, projects, render, selMap, tab } from "./main.js";
 import { openAbsolute, sideState, termDriver } from "./files.js";
@@ -14,13 +14,13 @@ export function askerOf(r) {
   const p = senderOf(r);
   return !p || isAgent(p.agent) ? p || null : [...panes.values()].find((x) => isAgent(x.agent) && x.id != null && x.id === p.owner) || null;
 }
-// Requests from `chirograph-run <cmd>` (D-026): an agent asks the user to run a command. It's typed into a new
+// Requests from `chirograph run <cmd>` (D-026): an agent asks the user to run a command. It's typed into a new
 // terminal beside the asking session, never with Enter. A new terminal each time, so the text can't land in
 // whatever program an existing terminal is running.
 
 export const SAFE_CMD = /^[^\x00-\x1f\x7f]{1,2000}$/;
 
-// Returns the answer chirograph-run waits for: where the command was typed, or why it wasn't.
+// Returns the answer `chirograph run` waits for: where the command was typed, or why it wasn't.
 async function handleRun(r) {
   if (typeof r.cmd !== "string" || !SAFE_CMD.test(r.cmd)) return { where: "refused", reason: "not a single safe line" };
   const from = senderOf(r), owner = from && isAgent(from.agent) ? from : null;
@@ -49,7 +49,7 @@ export async function pollRequests() {
   try {
     const requests = await invoke("take_requests", { since: requestStart });
     for (const {kind, payload} of requests) {
-      // chirograph-open and chirograph-run wait for an answer, so they report what happened instead of assuming.
+      // `chirograph open` and `chirograph run` wait for an answer, so they report what happened instead of assuming.
       if (kind === "run") handleRun(payload).then((a) => answerRequest(payload, a),
         (e) => { console.warn(e); answerRequest(payload, { where: "refused", reason: "error in the app" }); });
       else if (kind === "browse") {

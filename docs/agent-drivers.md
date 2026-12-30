@@ -65,7 +65,7 @@ map = { SessionStart = "session_start", UserPromptSubmit = "prompt", PreToolUse 
 fields = { prompt = ".prompt", last_message = ".last_assistant_message" }
 ```
 
-- **Shell-hook tier: Claude, Codex, Gemini.** One generic entry point, `chirograph-hook --driver <name>`, replaces `wb-hook.sh`. It reads the native payload, applies the driver's `map` and `fields`, and writes events. The same redaction rules (D-014) apply to every driver. Claude becomes simply the first driver.
+- **Shell-hook tier: Claude, Codex, Gemini.** One generic entry point, `chirograph hook --driver <name>`, replaces `wb-hook.sh`. It reads the native payload, applies the driver's `map` and `fields`, and writes events. The same redaction rules (D-014) apply to every driver. Claude becomes simply the first driver.
 - **Plugin tier: OpenCode.** A small plugin that Chirograph ships subscribes to the agent's event stream and writes the same events. It's a translator in another language; the event model is unchanged.
 - **No-hooks tier: any future agent without hooks.** The terminal observer only. Aider is out of scope (D-023).
 

@@ -91,7 +91,7 @@
         "PermissionRequest": "*"
       },
       "timeout": 5,
-      "statusline": "statusline.sh",
+      "statusline": true,
       "files": {
         "~/.claude/commands/ooda.md": "commands/ooda.md"
       }

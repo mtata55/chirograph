@@ -2,7 +2,7 @@ use serde_json::{json, Value};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-// Only consume files created with request.sh's exact naming convention, inside
+// Only consume files created with the helper's exact naming convention (hooks/src/request.rs), inside
 // this user's private drop directory. Old requests must never be replayed.
 fn take(dir: &Path, since: u64) -> std::io::Result<Vec<Value>> {
     let md = match dir.symlink_metadata() {
@@ -60,7 +60,7 @@ pub fn pending(since: u64) -> Result<Vec<Value>, String> {
     take(Path::new(&drop_dir()), since).map_err(|e| e.to_string())
 }
 
-// The app's answer to a request that carried a reply token (chirograph-open waits for it), so the sender can
+// The app's answer to a request that carried a reply token (`chirograph open` waits for it), so the sender can
 // report what happened instead of assuming. Same private directory and checks as `take`.
 fn answer_in(dir: &Path, token: &str, answer: &Value) -> std::io::Result<()> {
     use std::io::Write;

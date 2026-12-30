@@ -1,12 +1,11 @@
 """Grok and Antigravity: a permission prompt and an interrupt reach the status file as the user's move."""
-import importlib.machinery, importlib.util, json, os, subprocess, sys, tempfile, time, unittest
+import json, os, subprocess, tempfile, time, unittest
 from pathlib import Path
 
 HOOKS = Path(__file__).resolve().parent
 HELPER = HOOKS / "target" / "release" / "chirograph"
-# The hook under test: the Python script, or the compiled helper with CHIROGRAPH_TEST_HELPER=1 (D-052). Antigravity's
-# status line is the helper's in both cases: it has no script version (D-054).
-HOOK = ([str(HELPER), "hook"] if os.environ.get("CHIROGRAPH_TEST_HELPER") else [sys.executable, str(HOOKS / "chirograph-hook")])
+# The compiled helper is the only implementation (D-060): build it first (cargo build --release in hooks/).
+HOOK = [str(HELPER), "hook"]
 SID = "00000000-0000-4000-8000-000000000001"
 
 
@@ -97,51 +96,37 @@ class Waiting(unittest.TestCase):
         self.assertNotIn("StatusLine", (self.home / "events.jsonl").read_text())
 
 
-def load_installer():
-    loader = importlib.machinery.SourceFileLoader("chirograph_install", str(HOOKS / "install"))
-    spec = importlib.util.spec_from_loader(loader.name, loader)
-    mod = importlib.util.module_from_spec(spec)
-    loader.exec_module(mod)
-    return mod
-
-
 class StatusLineInstall(unittest.TestCase):
-    """The installer puts Chirograph's status line first and keeps the user's own one after it, in both installers."""
-    BASE = "/x/chirograph statusline --driver antigravity"
-    CASES = [
-        (None, BASE),
-        ("", BASE),
-        ("/old/drivers/antigravity-statusline.sh", BASE),
-        ("/old/chirograph statusline --driver antigravity --then 'my line'", BASE + " --then 'my line'"),
-        ("~/bin/my line.sh", BASE + " --then '~/bin/my line.sh'"),
-    ]
+    """The installer puts Chirograph's status line first and keeps the user's own one after it."""
+    BASE = f"{HELPER.resolve()} statusline --driver antigravity"
 
-    def test_python_installer(self):
-        mod = load_installer()
-        for have, want in self.CASES:
-            self.assertEqual(mod.status_line_command(self.BASE, have), want, have)
-
-    def test_quoting_round_trips_through_the_shell(self):
-        mod = load_installer()
-        for mine in ("echo 'it''s'", 'printf "%s" "a b"', "it's"):
-            then = mod.status_line_command("true", mine).split(" --then ", 1)[1]
-            out = subprocess.run(["/bin/sh", "-c", f"printf %s {then}"], capture_output=True, text=True).stdout
-            self.assertEqual(out, mine)
-
-    def test_helper_installer_writes_the_same(self):
+    def install(self, have):
+        """Run the helper's installer over an Antigravity settings file holding `have` as its status line."""
         with tempfile.TemporaryDirectory() as home:
             target = Path(home) / ".gemini" / "antigravity-cli" / "settings.json"
             target.parent.mkdir(parents=True)
-            target.write_text(json.dumps({"model": "m", "statusLine": {"type": "command", "command": "it's mine"}}))
+            cfg = {"model": "m"} | ({"statusLine": {"type": "command", "command": have}} if have is not None else {})
+            target.write_text(json.dumps(cfg))
             env = {**os.environ, "HOME": home}
             subprocess.run([str(HELPER), "install", "--write"], env=env, capture_output=True, check=True)
-            cfg = json.loads(target.read_text())
-            self.assertEqual(cfg["model"], "m")
-            mod = load_installer()
-            base = f"{HELPER.resolve()} statusline --driver antigravity"
-            self.assertEqual(cfg["statusLine"]["command"], mod.status_line_command(base, "it's mine"))
+            got = json.loads(target.read_text())
+            self.assertEqual(got["model"], "m")
             again = subprocess.run([str(HELPER), "install", "--check"], env=env, capture_output=True, text=True)
             self.assertIn("antigravity: ~/.gemini/antigravity-cli/settings.json is up to date", again.stdout)
+            return got["statusLine"]["command"]
+
+    def test_keeps_the_users_own_line_after_ours(self):
+        for have, want in [(None, self.BASE), ("", self.BASE),
+                           ("/old/drivers/antigravity-statusline.sh", self.BASE),
+                           ("/old/chirograph statusline --driver antigravity --then 'my line'", self.BASE + " --then 'my line'"),
+                           ("~/bin/my line.sh", self.BASE + " --then '~/bin/my line.sh'")]:
+            self.assertEqual(self.install(have), want, have)
+
+    def test_quoting_round_trips_through_the_shell(self):
+        for mine in ("echo 'it''s'", 'printf "%s" "a b"', "it's"):
+            then = self.install(mine).split(" --then ", 1)[1]
+            out = subprocess.run(["/bin/sh", "-c", f"printf %s {then}"], capture_output=True, text=True).stdout
+            self.assertEqual(out, mine)
 
 
 if __name__ == "__main__":

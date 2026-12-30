@@ -13,8 +13,8 @@ elif [ "$remote" = "$local" ]; then echo "GitHub main: same as local main"
 elif git merge-base --is-ancestor "$remote" "$local" 2>/dev/null; then echo "GitHub main: behind local by $(git rev-list --count "$remote..$local") commit(s) (unpushed)"
 else echo "GitHub main: HAS COMMITS NOT HERE (${remote:0:7}); someone pushed from elsewhere"; fi
 
-c=$(grep -o 'chirograph-hook --driver claude' ~/.claude/settings.json 2>/dev/null | wc -l | tr -d ' ')
-x=$(grep -o 'chirograph-hook --driver codex' ~/.codex/hooks.json 2>/dev/null | wc -l | tr -d ' ')
+c=$(grep -o 'chirograph hook --driver claude' ~/.claude/settings.json 2>/dev/null | wc -l | tr -d ' ')
+x=$(grep -o 'chirograph hook --driver codex' ~/.codex/hooks.json 2>/dev/null | wc -l | tr -d ' ')
 echo "Hooks installed: claude $c event(s) in ~/.claude/settings.json (changed $(( ($(date +%s) - $(stat -f %m ~/.claude/settings.json)) / 86400 ))d ago), codex $x in ~/.codex/hooks.json"
 
 python3 -I - "$H/events.jsonl" "$SE" <<'PY'

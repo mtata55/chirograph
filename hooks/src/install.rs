@@ -60,8 +60,8 @@ fn desired(name: &str, spec: &Value, current: &Value) -> Result<Value, String> {
                 if let Value::Array(a) = list { a.push(Value::Object(group)) }
             }
             cfg.insert("hooks".into(), Value::Object(hooks));
-            if spec["statusline"].is_string() {
-                // Ours first; a status line the user already had runs after it through --then (as hooks/install).
+            if spec["statusline"] == json!(true) {
+                // Ours first; a status line the user already had runs after it through --then.
                 let line = cfg.get("statusLine").and_then(|l| l.get("command")).and_then(Value::as_str).map(String::from);
                 let want = status_line_command(&format!("{} statusline", exe()), line.as_deref());
                 cfg.insert("statusLine".into(), json!({"type": "command", "command": want}));

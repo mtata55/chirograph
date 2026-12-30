@@ -7,7 +7,7 @@ A Mac desktop app (Tauri 2) that hosts real coding-agent sessions, such as Claud
 
 ## The pieces
 - **`app/`:** the app. A Rust side (`src-tauri/src/main.rs`) owns ptys, tmux, file reads and the session list; the page (`src/main.js`, `index.html`) renders tabs, the rail, terminals (xterm.js) and the file viewer.
-- **`hooks/`:** the compiled helper `chirograph` (`hooks/src`, D-052/D-058), the one program agents run: `hook --driver <name>` for every agent's hooks, `statusline`, `summarise` (turn summaries and group suggestions, each agent asked tool-free), `ooda`, `open`, `run`, `browse` and `install`. It needs no Python, jq, git or Homebrew. The app ships it and installs it to `~/.chirograph/bin/chirograph` with the drivers and commands at every launch, then runs `install --write` for each agent this Mac has. The Python `chirograph-hook` and `install`, `drift.py`, `wb.py`, `ruling-gate` and the tests are the maintainer's tools.
+- **`hooks/`:** the compiled helper `chirograph` (`hooks/src`, D-052/D-058), the one program agents run: `hook --driver <name>` for every agent's hooks, `statusline`, `summarise` (turn summaries and group suggestions, each agent asked tool-free), `ooda`, `open`, `run`, `browse` and `install`. It needs no Python, jq, git or Homebrew. The app ships it and installs it to `~/.chirograph/bin/chirograph` with the drivers and commands at every launch, then runs `install --write` for each agent this Mac has. `drift.py`, `wb.py`, `ruling-gate` and the tests are the maintainer's tools, in Python; the Python hook and installer and the bash scripts were deleted (D-060).
 - **`drivers/`:** one file per agent, translating its hooks into the event model. Adding an agent is adding a file here.
 - **`docs/agent-drivers.md`:** the driver model in full, including what each supported agent's hooks really send.
 - **The Chirograph home, `~/.chirograph`:** everything about the user. Projects and areas, the event log and status files, open loops, checks for the user's own folders. Never in this repo (D-041).
@@ -37,8 +37,8 @@ A Mac desktop app (Tauri 2) that hosts real coding-agent sessions, such as Claud
 - A separate page for the slow questions: is each area of the user's life or work held, and is each project moving. Each project carries an area and a mode (compound or maintain); each area has a floor, and a broken floor is the Overview's only alarm. An area with no data shows "not measured", never zero.
 
 ## Files and terminals beside a session (D-025, D-026, D-034)
-- The file viewer is read-only and confined to configured project folders, with tests that keep it so. An agent shows a file with `chirograph-open`; it opens beside the session that asked.
-- Plain terminals live in the side panel beside a session, never as sessions in the rail. An agent can type a one-line command into one with `chirograph-run`; it never presses Enter.
+- The file viewer is read-only and confined to configured project folders, with tests that keep it so. An agent shows a file with `chirograph open`; it opens beside the session that asked.
+- Plain terminals live in the side panel beside a session, never as sessions in the rail. An agent can type a one-line command into one with `chirograph run`; it never presses Enter.
 
 ## Re-grounding and drift (D-016, D-017, D-036 to D-039)
 - `/ooda` prints mechanical facts since a session last ran it: git, ruling and state files, other sessions, and each project's own read-only external checks (`<repo>/.chirograph/ooda`).

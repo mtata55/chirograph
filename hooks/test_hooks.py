@@ -3,17 +3,14 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import time
 import unittest
 
 HERE = Path(__file__).resolve().parent
-# The hook under test: the Python script, or the compiled helper with CHIROGRAPH_TEST_HELPER=1 (D-052).
-HOOK = ([str(HERE / "target" / "release" / "chirograph"), "hook"] if os.environ.get("CHIROGRAPH_TEST_HELPER")
-        else [sys.executable, str(HERE / "chirograph-hook")])
-BROWSE = ([str(HERE / "target" / "release" / "chirograph"), "browse"] if os.environ.get("CHIROGRAPH_TEST_HELPER")
-          else [str(HERE / "chirograph-browse")])
+# The compiled helper is the only implementation (D-060): build it first (cargo build --release in hooks/).
+HELPER = str(HERE / "target" / "release" / "chirograph")
+HOOK, OPEN, RUN, BROWSE = ([HELPER, c] for c in ("hook", "open", "run", "browse"))
 
 
 class Hooks(unittest.TestCase):
@@ -81,7 +78,7 @@ class Hooks(unittest.TestCase):
         def send(name):
             path = self.root / name
             path.touch()
-            subprocess.run([HERE / "chirograph-open", path], env=self.env, check=True,
+            subprocess.run(OPEN + [path], env=self.env, check=True,
                            stdout=subprocess.DEVNULL)
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
             list(pool.map(send, ["first", "second"]))
@@ -120,7 +117,7 @@ class Hooks(unittest.TestCase):
         (self.root / "projects.json").write_text(json.dumps([{"name": "proj", "path": str(project.resolve())}]))
         outside, inside = self.root / "outside.html", project / "inside.html"
         outside.touch(); inside.touch()
-        run = lambda p: subprocess.run([HERE / "chirograph-open", p], env=self.env, capture_output=True, text=True)
+        run = lambda p: subprocess.run(OPEN + [p], env=self.env, capture_output=True, text=True)
         # Outside every project, and so is the caller: refused before any request is sent.
         r = run(outside)
         self.assertEqual(r.returncode, 3)
@@ -130,7 +127,7 @@ class Hooks(unittest.TestCase):
         # Outside every project, called from inside one: copied into its .chirograph/ (git-ignored when created
         # here), a different file of the same name never overwritten, and the copy is what gets requested.
         outside.write_text("one")
-        r = subprocess.run([HERE / "chirograph-open", outside], env=self.env, capture_output=True, text=True, cwd=project)
+        r = subprocess.run(OPEN + [outside], env=self.env, capture_output=True, text=True, cwd=project)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual((project / ".chirograph/outside.html").read_text(), "one")
         self.assertEqual((project / ".chirograph/.gitignore").read_text(), "*\n")
@@ -138,7 +135,7 @@ class Hooks(unittest.TestCase):
         self.assertEqual(json.loads(req.read_text())["path"], str((project / ".chirograph/outside.html").resolve()))
         req.unlink()
         outside.write_text("two")
-        subprocess.run([HERE / "chirograph-open", outside], env=self.env, capture_output=True, cwd=project)
+        subprocess.run(OPEN + [outside], env=self.env, capture_output=True, cwd=project)
         self.assertEqual((project / ".chirograph/outside-2.html").read_text(), "two")
         self.assertEqual((project / ".chirograph/outside.html").read_text(), "one")
         for req in self.root.glob("open-request-*.json"): req.unlink()
@@ -198,30 +195,35 @@ class Hooks(unittest.TestCase):
                                    ({"where": "refused", "reason": "no project"}, 3, "refused it (no project)")]:
             with concurrent.futures.ThreadPoolExecutor(1) as pool:
                 pool.submit(app, answer)
-                r = subprocess.run([HERE / "chirograph-run", "agy login"], env=env, capture_output=True, text=True)
+                r = subprocess.run(RUN + ["agy login"], env=env, capture_output=True, text=True)
             self.assertEqual(r.returncode, code)
             self.assertIn(text, r.stdout + r.stderr)
 
     def test_install_touches_only_its_own_entries(self):
-        import importlib.machinery, importlib.util
-        loader = importlib.machinery.SourceFileLoader("installer", str(HERE / "install"))
-        spec = importlib.util.spec_from_loader("installer", loader)
-        inst = importlib.util.module_from_spec(spec); loader.exec_module(inst)
+        home = self.root / "home"
+        (home / ".claude").mkdir(parents=True)
+        (home / ".gemini" / "config").mkdir(parents=True)
         theirs = {"matcher": "mcp__x", "hooks": [{"type": "command", "command": "node review.js"}]}
         stale = {"matcher": "*", "hooks": [{"type": "command", "command": "/old/place/chirograph-hook --driver claude"}]}
-        current = {"model": "x", "hooks": {"PreToolUse": [theirs, stale], "Obsolete": [stale]}}
-        nested = {"format": "nested", "events": ["PreToolUse", "Stop"], "matcher": {"PreToolUse": "*"}, "timeout": 5}
-        want = inst.desired("claude", nested, current)
+        settings = home / ".claude" / "settings.json"
+        settings.write_text(json.dumps({"model": "x", "hooks": {"PreToolUse": [theirs, stale], "Obsolete": [stale]}}))
+        named = home / ".gemini" / "config" / "hooks.json"
+        named.write_text(json.dumps({"other": {"enabled": True}}))
+        install = lambda: subprocess.run([HELPER, "install", "--write"], env=dict(self.env, HOME=str(home)),
+                                         capture_output=True, text=True, check=True)
+        install()
+        want = json.loads(settings.read_text())
         self.assertEqual(want["model"], "x")
         self.assertEqual(want["hooks"]["PreToolUse"][0], theirs)
-        self.assertEqual(want["hooks"]["PreToolUse"][1]["hooks"][0]["command"], f"{inst.HERE}/chirograph-hook --driver claude")
+        self.assertEqual(want["hooks"]["PreToolUse"][1]["hooks"][0]["command"], f"{HELPER} hook --driver claude")
         self.assertNotIn("Obsolete", want["hooks"])
-        self.assertEqual(inst.desired("claude", nested, want), want)          # running it twice changes nothing
-        named = {"format": "named", "name": "chirograph", "events": ["Stop", "PreToolUse"], "matcher": {"PreToolUse": ".*"}}
-        got = inst.desired("antigravity", named, {"other": {"enabled": True}})
+        self.assertFalse((home / ".codex").exists())                    # an agent this Mac lacks is left alone
+        install()
+        self.assertEqual(json.loads(settings.read_text()), want)          # running it twice changes nothing
+        got = json.loads(named.read_text())
         self.assertEqual(got["other"], {"enabled": True})
         self.assertEqual(got["chirograph"]["PreToolUse"][0]["matcher"], ".*")
-        self.assertNotIn("timeout", got["chirograph"]["Stop"][0])
+        self.assertEqual(got["chirograph"]["Stop"][0]["command"], f"{HELPER} hook --driver antigravity")
 
     def test_browse_reports_what_happened(self):
         # Non-http(s) URLs are refused locally before sending any request.

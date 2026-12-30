@@ -15,7 +15,7 @@ Agents finish turns all day; most of that needs nothing from you. Chirograph kee
 - **Your move (⌘1).** Every session waiting on you, across all projects, longest wait first.
 - **Overview (⌘0).** Each project's last commit, uncommitted work and how fresh its notes are, ordered by how long since anything really moved.
 - **Workstreams.** Group a project's sessions by the piece of work they belong to; a fresh session can continue one without losing its history.
-- **Beside each session:** a read-only file viewer (agents can open a file next to you with `chirograph-open`), terminals that start in the session's folder, and commands an agent types for you to check and run yourself (`chirograph-run`).
+- **Beside each session:** a read-only file viewer (agents can open a file next to you with `chirograph open`), terminals that start in the session's folder, and commands an agent types for you to check and run yourself (`chirograph run`).
 - **`/ooda`**, a slash command that has an agent stop, re-read where the project stands and list the decisions waiting on you.
 
 ## How it works
@@ -24,18 +24,15 @@ Agents finish turns all day; most of that needs nothing from you. Chirograph kee
 - Your data (projects, areas, the event log, notes) lives in `~/.chirograph`, never in this repo.
 
 ## Run it
-Needs macOS, [Rust](https://rustup.rs), Node 20+, Python 3.9+ and tmux (`brew install tmux`).
+Needs macOS, [Rust](https://rustup.rs) and Node 20+. The app builds its own tmux and helper.
 
 ```sh
-(cd hooks && cargo build --release)   # the small helper some agents need (Antigravity's status line)
-hooks/install                         # shows what it would add to each agent's hook configuration
-hooks/install --write                 # adds it (backing up each file it changes)
 cd app
 npm install
 npm run app:dev
 ```
 
-`hooks/install` sets up every agent that has a driver in `drivers/`: Claude Code, Codex, Grok Build and Antigravity CLI (`agy`). It only adds or replaces Chirograph's own entries and leaves the rest of each file alone. If you already have a status line, it keeps it and runs it after Chirograph's. Run it again after moving the repository. Add projects from the Chirograph menu (the nib, top left) or the "+" in the tab strip.
+At every launch the app installs its helper to `~/.chirograph/bin/chirograph` and sets up every agent this Mac has that has a driver in `drivers/`: Claude Code, Codex, Grok Build and Antigravity CLI (`agy`). It only adds or replaces Chirograph's own entries and leaves the rest of each file alone, backing up each file it changes; `~/.chirograph/install.log` says what changed. If you already have a status line, it keeps it and runs it after Chirograph's. Add projects from the Chirograph menu (the nib, top left) or the "+" in the tab strip.
 
 ## Licence
 MIT. Agent icons are from [LobeHub Icons](https://github.com/lobehub/lobe-icons) (MIT); see `drivers/icons/NOTICE.md`.

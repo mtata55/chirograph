@@ -32,7 +32,7 @@ pub(crate) fn sessions() -> Vec<serde_json::Value> {
     out
 }
 
-/// Context-window usage recorded by the status line wrapper (hooks/statusline.sh) from
+/// Context-window usage recorded by the status line wrapper (the helper's `chirograph statusline`) from
 /// Claude Code's documented statusLine payload. Absent until the session's status line has rendered.
 pub(crate) fn attach_context(out: &mut Vec<serde_json::Value>) {
     let dir = wb_home().join("ctx");
